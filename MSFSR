@@ -1,8 +1,6 @@
 local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local SoundService = game:GetService("SoundService")
 
 local player = Players.LocalPlayer
@@ -65,2007 +63,2111 @@ local success, objects = pcall(function()
     return game:GetObjects("rbxassetid://" .. tostring(MODEL_ID))
 end)
 
-if success and objects and #objects > 0 then
-    local asset = objects[1]
-    local model = asset:IsA("Model") and asset or asset:FindFirstChildOfClass("Model") or asset
-    model:SetAttribute(VEHICLE_TAG, true)
-    _G.MSFSR_ActiveVehicle = model
+if not (success and objects and #objects > 0) then
+    warn("[MSFSR] Failed to load model asset:", MODEL_ID)
+    return
+end
 
-    local lightParts = {}
+local asset = objects[1]
+local model = asset:IsA("Model") and asset or asset:FindFirstChildOfClass("Model") or asset
+model:SetAttribute(VEHICLE_TAG, true)
+_G.MSFSR_ActiveVehicle = model
 
-    local function isTailLightObj(inst)
-        local cur = inst
-        while cur and cur ~= model do
-            if string.find(string.lower(cur.Name), "taillight") then
-                return true
-            end
-            cur = cur.Parent
+local lightParts = {}
+
+local function isTailLightObj(inst)
+    local cur = inst
+    while cur and cur ~= model do
+        if string.find(string.lower(cur.Name), "taillight") then
+            return true
         end
-        return false
+        cur = cur.Parent
     end
+    return false
+end
 
-    local function registerPart(part)
-        part.Anchored = true
-        part.CanCollide = false
-        part.CanQuery = false
-        part.AssemblyLinearVelocity = Vector3.zero
-        part.AssemblyAngularVelocity = Vector3.zero
+local function registerPart(part)
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanQuery = false
+    part.AssemblyLinearVelocity = Vector3.zero
+    part.AssemblyAngularVelocity = Vector3.zero
 
-        local lowerName = string.lower(part.Name)
-        if string.find(lowerName, "transparent") or isTailLightObj(part) then
-            part.Transparency = 1
-        else
-            if math.abs(part.Reflectance - 0.6) < 0.01 then
-                table.insert(lightParts, part)
-                part.Material = Enum.Material.SmoothPlastic
-                part.Color = Color3.new(0, 0, 0)
-            end
-            if part.Transparency >= 1 and part.Name ~= "HumanoidRootPart" then
-                part.Transparency = 0
-            end
+    local lowerName = string.lower(part.Name)
+    if string.find(lowerName, "transparent") or isTailLightObj(part) then
+        part.Transparency = 1
+    else
+        if math.abs(part.Reflectance - 0.6) < 0.01 then
+            table.insert(lightParts, part)
+            part.Material = Enum.Material.SmoothPlastic
+            part.Color = Color3.new(0, 0, 0)
         end
-    end
-
-    for _, descendant in ipairs(model:GetDescendants()) do
-        if descendant:IsA("LuaSourceContainer") then
-            descendant:Destroy()
-        elseif descendant:IsA("BasePart") then
-            registerPart(descendant)
+        if part.Transparency >= 1 and part.Name ~= "HumanoidRootPart" then
+            part.Transparency = 0
         end
     end
+end
 
-    if model:IsA("BasePart") then
-        registerPart(model)
+for _, descendant in ipairs(model:GetDescendants()) do
+    if descendant:IsA("LuaSourceContainer") then
+        descendant:Destroy()
+    elseif descendant:IsA("BasePart") then
+        registerPart(descendant)
     end
+end
 
-    model.Parent = workspace
+if model:IsA("BasePart") then
+    registerPart(model)
+end
 
-    local spawnCFrame = rootPart.CFrame * CFrame.new(0, HEIGHT_OFFSET, -SPAWN_DISTANCE)
+model.Parent = workspace
 
-    if model:IsA("Model") then
-        if not model.PrimaryPart then
-            model.PrimaryPart = model:FindFirstChildWhichIsA("BasePart", true)
-        end
-        if model.PrimaryPart then
-            model:PivotTo(spawnCFrame)
-        end
-    elseif model:IsA("BasePart") then
-        model.CFrame = spawnCFrame
+local spawnCFrame = rootPart.CFrame * CFrame.new(0, HEIGHT_OFFSET, -SPAWN_DISTANCE)
+
+if model:IsA("Model") then
+    if not model.PrimaryPart then
+        model.PrimaryPart = model:FindFirstChildWhichIsA("BasePart", true)
     end
-
-    local minX, maxX = math.huge, -math.huge
-    local minY, maxY = math.huge, -math.huge
-    local minZ, maxZ = math.huge, -math.huge
-    local seatPositions = {}
-
-    for _, part in ipairs(model:GetDescendants()) do
-        if part:IsA("BasePart") then
-            local cfRel = spawnCFrame:ToObjectSpace(part.CFrame)
-            local half = part.Size * 0.5
-            for sx = -1, 1, 2 do
-                for sy = -1, 1, 2 do
-                    for sz = -1, 1, 2 do
-                        local corner = cfRel:PointToWorldSpace(Vector3.new(half.X * sx, half.Y * sy, half.Z * sz))
-                        if corner.X < minX then minX = corner.X end
-                        if corner.X > maxX then maxX = corner.X end
-                        if corner.Y < minY then minY = corner.Y end
-                        if corner.Y > maxY then maxY = corner.Y end
-                        if corner.Z < minZ then minZ = corner.Z end
-                        if corner.Z > maxZ then maxZ = corner.Z end
-                    end
-                end
-            end
-            if part.Name == "Seat" or part.Name == "DriveSeat" or part.Name == "DriverSeat" then
-                table.insert(seatPositions, cfRel.Position)
-            end
-        end
+    if model.PrimaryPart then
+        model:PivotTo(spawnCFrame)
     end
+elseif model:IsA("BasePart") then
+    model.CFrame = spawnCFrame
+end
 
-    if minX == math.huge then
-        minX, maxX = -4, 4
-        minY, maxY = -2, 4
-        minZ, maxZ = -10, 10
-    end
+local minX, maxX = math.huge, -math.huge
+local minY, maxY = math.huge, -math.huge
+local minZ, maxZ = math.huge, -math.huge
+local seatPositions = {}
 
-    local centerX = (minX + maxX) * 0.5
-    local centerY = (minY + maxY) * 0.5
-    local centerZ = (minZ + maxZ) * 0.5
-    local spanX = maxX - minX
-    local spanZ = maxZ - minZ
-
-    local forwardLocalDir = Vector3.new(0, 0, -1)
-    local rightLocalDir = Vector3.new(1, 0, 0)
-    local frontDist = math.abs(minZ)
-    local rearDist = math.abs(maxZ)
-    local halfWidth = spanX * 0.5
-
-    local headlightParts = {}
-    for _, part in ipairs(lightParts) do
-        local pname = string.lower(part.Name)
-        if string.find(pname, "head") or (part.Parent and string.find(string.lower(part.Parent.Name), "head")) then
-            table.insert(headlightParts, part)
-        end
-    end
-
-    if #headlightParts > 0 then
-        local avgHl = Vector3.zero
-        for _, p in ipairs(headlightParts) do
-            avgHl = avgHl + spawnCFrame:PointToObjectSpace(p.Position)
-        end
-        avgHl = avgHl / #headlightParts
-        if math.abs(avgHl.Z) >= math.abs(avgHl.X) then
-            local signZ = avgHl.Z >= 0 and 1 or -1
-            forwardLocalDir = Vector3.new(0, 0, signZ)
-            rightLocalDir = Vector3.new(-signZ, 0, 0)
-            frontDist = signZ > 0 and maxZ or math.abs(minZ)
-            rearDist = signZ > 0 and math.abs(minZ) or maxZ
-            halfWidth = spanX * 0.5
-        else
-            local signX = avgHl.X >= 0 and 1 or -1
-            forwardLocalDir = Vector3.new(signX, 0, 0)
-            rightLocalDir = Vector3.new(0, 0, signX)
-            frontDist = signX > 0 and maxX or math.abs(minX)
-            rearDist = signX > 0 and math.abs(minX) or maxX
-            halfWidth = spanZ * 0.5
-        end
-    elseif spanX > spanZ then
-        forwardLocalDir = Vector3.new(1, 0, 0)
-        rightLocalDir = Vector3.new(0, 0, 1)
-        frontDist = maxX
-        rearDist = math.abs(minX)
-        halfWidth = spanZ * 0.5
-    end
-
-    local vehicleBasis = CFrame.fromMatrix(spawnCFrame.Position, spawnCFrame:VectorToWorldSpace(rightLocalDir), Vector3.new(0, 1, 0), -spawnCFrame:VectorToWorldSpace(forwardLocalDir))
-
-    local wheelsGroup = model:FindFirstChild("Wheels", true) or model:FindFirstChild("Wheels Group", true)
-    if not wheelsGroup then
-        for _, obj in ipairs(model:GetDescendants()) do
-            if string.find(string.lower(obj.Name), "wheel") then
-                wheelsGroup = obj
-                break
-            end
-        end
-    end
-
-    local wheelPartSet = {}
-    if wheelsGroup then
-        if wheelsGroup:IsA("BasePart") then
-            wheelPartSet[wheelsGroup] = true
-        end
-        for _, desc in ipairs(wheelsGroup:GetDescendants()) do
-            if desc:IsA("BasePart") then
-                wheelPartSet[desc] = true
-            end
-        end
-    end
-
-    local lowestWheelLocalY = math.huge
-    for wp, _ in pairs(wheelPartSet) do
-        local rel = vehicleBasis:ToObjectSpace(wp.CFrame)
-        local h = wp.Size * 0.5
+for _, part in ipairs(model:GetDescendants()) do
+    if part:IsA("BasePart") then
+        local cfRel = spawnCFrame:ToObjectSpace(part.CFrame)
+        local half = part.Size * 0.5
         for sx = -1, 1, 2 do
             for sy = -1, 1, 2 do
                 for sz = -1, 1, 2 do
-                    local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
-                    if c.Y < lowestWheelLocalY then
-                        lowestWheelLocalY = c.Y
-                    end
+                    local corner = cfRel:PointToWorldSpace(Vector3.new(half.X * sx, half.Y * sy, half.Z * sz))
+                    if corner.X < minX then minX = corner.X end
+                    if corner.X > maxX then maxX = corner.X end
+                    if corner.Y < minY then minY = corner.Y end
+                    if corner.Y > maxY then maxY = corner.Y end
+                    if corner.Z < minZ then minZ = corner.Z end
+                    if corner.Z > maxZ then maxZ = corner.Z end
+                end
+            end
+        end
+        if part.Name == "Seat" or part.Name == "DriveSeat" or part.Name == "DriverSeat" then
+            table.insert(seatPositions, cfRel.Position)
+        end
+    end
+end
+
+if minX == math.huge then
+    minX, maxX = -4, 4
+    minY, maxY = -2, 4
+    minZ, maxZ = -10, 10
+end
+
+local centerX = (minX + maxX) * 0.5
+local centerY = (minY + maxY) * 0.5
+local centerZ = (minZ + maxZ) * 0.5
+local spanX = maxX - minX
+local spanZ = maxZ - minZ
+
+local forwardLocalDir = Vector3.new(0, 0, -1)
+local rightLocalDir = Vector3.new(1, 0, 0)
+local frontDist = math.abs(minZ)
+local rearDist = math.abs(maxZ)
+local halfWidth = spanX * 0.5
+
+local headlightParts = {}
+for _, part in ipairs(lightParts) do
+    local pname = string.lower(part.Name)
+    if string.find(pname, "head") or (part.Parent and string.find(string.lower(part.Parent.Name), "head")) then
+        table.insert(headlightParts, part)
+    end
+end
+
+if #headlightParts > 0 then
+    local avgHl = Vector3.zero
+    for _, p in ipairs(headlightParts) do
+        avgHl = avgHl + spawnCFrame:PointToObjectSpace(p.Position)
+    end
+    avgHl = avgHl / #headlightParts
+    if math.abs(avgHl.Z) >= math.abs(avgHl.X) then
+        local signZ = avgHl.Z >= 0 and 1 or -1
+        forwardLocalDir = Vector3.new(0, 0, signZ)
+        rightLocalDir = Vector3.new(-signZ, 0, 0)
+        frontDist = signZ > 0 and maxZ or math.abs(minZ)
+        rearDist = signZ > 0 and math.abs(minZ) or maxZ
+        halfWidth = spanX * 0.5
+    else
+        local signX = avgHl.X >= 0 and 1 or -1
+        forwardLocalDir = Vector3.new(signX, 0, 0)
+        rightLocalDir = Vector3.new(0, 0, signX)
+        frontDist = signX > 0 and maxX or math.abs(minX)
+        rearDist = signX > 0 and math.abs(minX) or maxX
+        halfWidth = spanZ * 0.5
+    end
+elseif spanX > spanZ then
+    forwardLocalDir = Vector3.new(1, 0, 0)
+    rightLocalDir = Vector3.new(0, 0, 1)
+    frontDist = maxX
+    rearDist = math.abs(minX)
+    halfWidth = spanZ * 0.5
+end
+
+local vehicleBasis = CFrame.fromMatrix(spawnCFrame.Position, spawnCFrame:VectorToWorldSpace(rightLocalDir), Vector3.new(0, 1, 0), -spawnCFrame:VectorToWorldSpace(forwardLocalDir))
+
+local wheelsGroup = model:FindFirstChild("Wheels", true) or model:FindFirstChild("Wheels Group", true)
+if not wheelsGroup then
+    for _, obj in ipairs(model:GetDescendants()) do
+        if string.find(string.lower(obj.Name), "wheel") then
+            wheelsGroup = obj
+            break
+        end
+    end
+end
+
+local wheelPartSet = {}
+if wheelsGroup then
+    if wheelsGroup:IsA("BasePart") then
+        wheelPartSet[wheelsGroup] = true
+    end
+    for _, desc in ipairs(wheelsGroup:GetDescendants()) do
+        if desc:IsA("BasePart") then
+            wheelPartSet[desc] = true
+        end
+    end
+end
+
+local lowestWheelLocalY = math.huge
+for wp, _ in pairs(wheelPartSet) do
+    local rel = vehicleBasis:ToObjectSpace(wp.CFrame)
+    local h = wp.Size * 0.5
+    for sx = -1, 1, 2 do
+        for sy = -1, 1, 2 do
+            for sz = -1, 1, 2 do
+                local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+                if c.Y < lowestWheelLocalY then
+                    lowestWheelLocalY = c.Y
                 end
             end
         end
     end
+end
 
-    if lowestWheelLocalY == math.huge then
-        lowestWheelLocalY = minY
+if lowestWheelLocalY == math.huge then
+    lowestWheelLocalY = minY
+end
+
+local function buildGroundFilter(curChar)
+    local excludeList = { model }
+    if curChar then
+        table.insert(excludeList, curChar)
+    end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Character and p.Character ~= curChar then
+            table.insert(excludeList, p.Character)
+        end
+    end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = excludeList
+    params.IgnoreWater = true
+    return params
+end
+
+local function raycastSolidGround(origin, distance, params)
+    local currentOrigin = origin
+    local remaining = distance
+    for _ = 1, 16 do
+        local res = workspace:Raycast(currentOrigin, Vector3.new(0, -remaining, 0), params)
+        if not res then
+            return nil
+        end
+        local hitInst = res.Instance
+        if hitInst and (hitInst:IsA("Terrain") or hitInst.CanCollide) then
+            return res
+        end
+        local traveled = currentOrigin.Y - res.Position.Y
+        remaining = remaining - traveled - 0.05
+        if remaining <= 0 then
+            return nil
+        end
+        currentOrigin = res.Position - Vector3.new(0, 0.05, 0)
+    end
+    return nil
+end
+
+local function findStandingSurfaceY()
+    local curChar = player.Character
+    local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+    local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+    local params = buildGroundFilter(curChar)
+
+    if curRoot and curHum then
+        local hipHeight = curHum.HipHeight
+        local rootHalfY = curRoot.Size.Y * 0.5
+        local footY = curRoot.Position.Y - rootHalfY - hipHeight
+        local footRay = raycastSolidGround(curRoot.Position + Vector3.new(0, 2, 0), hipHeight + rootHalfY + 12, params)
+        if footRay and math.abs(footRay.Position.Y - footY) < 4 then
+            return footRay.Position.Y
+        end
+        return footY
     end
 
-    local function buildGroundFilter(curChar)
-        local excludeList = { model }
-        if curChar then
-            table.insert(excludeList, curChar)
-        end
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Character and p.Character ~= curChar then
-                table.insert(excludeList, p.Character)
-            end
-        end
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = excludeList
-        params.IgnoreWater = true
-        return params
+    local aheadRay = raycastSolidGround(spawnCFrame.Position + Vector3.new(0, 25, 0), 80, params)
+    if aheadRay then
+        return aheadRay.Position.Y
     end
 
-    local function raycastSolidGround(origin, distance, params)
-        local currentOrigin = origin
-        local remaining = distance
-        for _ = 1, 16 do
-            local res = workspace:Raycast(currentOrigin, Vector3.new(0, -remaining, 0), params)
-            if not res then
-                return nil
-            end
-            local hitInst = res.Instance
-            if hitInst and (hitInst:IsA("Terrain") or hitInst.CanCollide) then
-                return res
-            end
-            local traveled = currentOrigin.Y - res.Position.Y
-            remaining = remaining - traveled - 0.05
-            if remaining <= 0 then
-                return nil
-            end
-            currentOrigin = res.Position - Vector3.new(0, 0.05, 0)
+    return spawnCFrame.Position.Y - HEIGHT_OFFSET
+end
+
+local standingSurfaceY = findStandingSurfaceY()
+local spawnRotOnly = vehicleBasis - vehicleBasis.Position
+local currentVehicleCFrame = CFrame.new(vehicleBasis.Position.X, (standingSurfaceY + TIRE_CLEARANCE) - lowestWheelLocalY, vehicleBasis.Position.Z) * spawnRotOnly
+
+local beamSideOffsets = { -halfWidth * 0.58, halfWidth * 0.58 }
+local beamSpotLights = {}
+
+for i, sideOffset in ipairs(beamSideOffsets) do
+    local emitterLocalPos = Vector3.new(centerX, centerY - 0.35, centerZ) + (forwardLocalDir * (frontDist + 0.15)) + (rightLocalDir * sideOffset)
+    local emitterWorldPos = spawnCFrame:PointToWorldSpace(emitterLocalPos)
+
+    local emitterPart = Instance.new("Part")
+    emitterPart.Name = "HeadlightBeamEmitter_" .. tostring(i)
+    emitterPart.Size = Vector3.new(0.2, 0.2, 0.2)
+    emitterPart.Transparency = 1
+    emitterPart.Anchored = true
+    emitterPart.CanCollide = false
+    emitterPart.CanQuery = false
+    emitterPart.CastShadow = false
+    emitterPart.CFrame = CFrame.new(emitterWorldPos) * spawnRotOnly
+    emitterPart.Parent = model
+
+    local spotLight = Instance.new("SpotLight")
+    spotLight.Name = "HeadlightSpotLight"
+    spotLight.Color = NEON_ORANGE
+    spotLight.Brightness = 4.5
+    spotLight.Range = 60
+    spotLight.Angle = 55
+    spotLight.Face = Enum.NormalId.Front
+    spotLight.Shadows = true
+    spotLight.Enabled = false
+    spotLight.Parent = emitterPart
+
+    table.insert(beamSpotLights, spotLight)
+end
+
+local rearHazardParts = {}
+local rearHazardSpotLights = {}
+local rearHazardPointLights = {}
+local hazardSideOffsets = { -halfWidth * 0.68, halfWidth * 0.68 }
+local rearRotOffset = CFrame.Angles(0, math.pi, 0)
+
+for i, sideOffset in ipairs(hazardSideOffsets) do
+    local rearLocalPos = Vector3.new(centerX, centerY + 0.05, centerZ) - (forwardLocalDir * (rearDist + 0.12)) + (rightLocalDir * sideOffset)
+    local rearWorldPos = spawnCFrame:PointToWorldSpace(rearLocalPos)
+
+    local hazardEmitter = Instance.new("Part")
+    hazardEmitter.Name = "RearHazardLightEmitter_" .. tostring(i)
+    hazardEmitter.Size = Vector3.new(0.2, 0.2, 0.2)
+    hazardEmitter.Transparency = 1
+    hazardEmitter.Anchored = true
+    hazardEmitter.CanCollide = false
+    hazardEmitter.CanQuery = false
+    hazardEmitter.CastShadow = false
+    hazardEmitter.CFrame = CFrame.new(rearWorldPos) * spawnRotOnly * rearRotOffset
+    hazardEmitter.Parent = model
+
+    local rearSpot = Instance.new("SpotLight")
+    rearSpot.Name = "RearHazardSpotLight"
+    rearSpot.Color = HAZARD_RED
+    rearSpot.Brightness = 5
+    rearSpot.Range = 40
+    rearSpot.Angle = 75
+    rearSpot.Face = Enum.NormalId.Front
+    rearSpot.Shadows = false
+    rearSpot.Enabled = false
+    rearSpot.Parent = hazardEmitter
+
+    local rearPoint = Instance.new("PointLight")
+    rearPoint.Name = "RearHazardGlow"
+    rearPoint.Color = HAZARD_RED
+    rearPoint.Brightness = 3.5
+    rearPoint.Range = 12
+    rearPoint.Shadows = false
+    rearPoint.Enabled = false
+    rearPoint.Parent = hazardEmitter
+
+    table.insert(rearHazardParts, hazardEmitter)
+    table.insert(rearHazardSpotLights, rearSpot)
+    table.insert(rearHazardPointLights, rearPoint)
+end
+
+local cabinLocalCenter = Vector3.new(centerX, centerY + 0.4, centerZ)
+if #seatPositions > 0 then
+    local sumSeat = Vector3.zero
+    for _, sp in ipairs(seatPositions) do
+        sumSeat = sumSeat + sp
+    end
+    cabinLocalCenter = (sumSeat / #seatPositions) + Vector3.new(0, 1.8, 0)
+end
+
+local cabinEmitter = Instance.new("Part")
+cabinEmitter.Name = "CabinLightEmitter"
+cabinEmitter.Size = Vector3.new(0.2, 0.2, 0.2)
+cabinEmitter.Transparency = 1
+cabinEmitter.Anchored = true
+cabinEmitter.CanCollide = false
+cabinEmitter.CanQuery = false
+cabinEmitter.CastShadow = false
+cabinEmitter.CFrame = CFrame.new(spawnCFrame:PointToWorldSpace(cabinLocalCenter))
+cabinEmitter.Parent = model
+
+local cabinPointLight = Instance.new("PointLight")
+cabinPointLight.Name = "CabinPointLight"
+cabinPointLight.Color = CABIN_ORANGE
+cabinPointLight.Brightness = 2.6
+cabinPointLight.Range = 18
+cabinPointLight.Shadows = false
+cabinPointLight.Enabled = false
+cabinPointLight.Parent = cabinEmitter
+
+local wheelAssemblies = {}
+local partToWheelAssembly = {}
+
+if wheelsGroup then
+    local wheelSubContainers = {}
+    for _, child in ipairs(wheelsGroup:GetChildren()) do
+        if child:IsA("Model") or child:IsA("Folder") or child:IsA("BasePart") then
+            table.insert(wheelSubContainers, child)
         end
-        return nil
     end
 
-    local function findStandingSurfaceY()
-        local curChar = player.Character
-        local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
-        local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
-        local params = buildGroundFilter(curChar)
+    if #wheelSubContainers == 0 then
+        table.insert(wheelSubContainers, wheelsGroup)
+    end
 
-        if curRoot and curHum then
-            local hipHeight = curHum.HipHeight
-            local rootHalfY = curRoot.Size.Y * 0.5
-            local footY = curRoot.Position.Y - rootHalfY - hipHeight
-            local footRay = raycastSolidGround(curRoot.Position + Vector3.new(0, 2, 0), hipHeight + rootHalfY + 12, params)
-            if footRay and math.abs(footRay.Position.Y - footY) < 4 then
-                return footRay.Position.Y
-            end
-            return footY
+    for idx, container in ipairs(wheelSubContainers) do
+        local wParts = {}
+        if container:IsA("BasePart") then
+            table.insert(wParts, container)
         end
-
-        local aheadRay = raycastSolidGround(spawnCFrame.Position + Vector3.new(0, 25, 0), 80, params)
-        if aheadRay then
-            return aheadRay.Position.Y
-        end
-
-        return spawnCFrame.Position.Y - HEIGHT_OFFSET
-    end
-
-    local standingSurfaceY = findStandingSurfaceY()
-    local spawnRotOnly = vehicleBasis - vehicleBasis.Position
-    local currentVehicleCFrame = CFrame.new(vehicleBasis.Position.X, (standingSurfaceY + TIRE_CLEARANCE) - lowestWheelLocalY, vehicleBasis.Position.Z) * spawnRotOnly
-
-    local beamSideOffsets = { -halfWidth * 0.58, halfWidth * 0.58 }
-    local beamSpotLights = {}
-
-    for i, sideOffset in ipairs(beamSideOffsets) do
-        local emitterLocalPos = Vector3.new(centerX, centerY - 0.35, centerZ) + (forwardLocalDir * (frontDist + 0.15)) + (rightLocalDir * sideOffset)
-        local emitterWorldPos = spawnCFrame:PointToWorldSpace(emitterLocalPos)
-
-        local emitterPart = Instance.new("Part")
-        emitterPart.Name = "HeadlightBeamEmitter_" .. tostring(i)
-        emitterPart.Size = Vector3.new(0.2, 0.2, 0.2)
-        emitterPart.Transparency = 1
-        emitterPart.Anchored = true
-        emitterPart.CanCollide = false
-        emitterPart.CanQuery = false
-        emitterPart.CastShadow = false
-        emitterPart.CFrame = CFrame.new(emitterWorldPos) * spawnRotOnly
-        emitterPart.Parent = model
-
-        local spotLight = Instance.new("SpotLight")
-        spotLight.Name = "HeadlightSpotLight"
-        spotLight.Color = NEON_ORANGE
-        spotLight.Brightness = 4.5
-        spotLight.Range = 60
-        spotLight.Angle = 55
-        spotLight.Face = Enum.NormalId.Front
-        spotLight.Shadows = true
-        spotLight.Enabled = false
-        spotLight.Parent = emitterPart
-
-        table.insert(beamSpotLights, spotLight)
-    end
-
-    local rearHazardParts = {}
-    local rearHazardSpotLights = {}
-    local rearHazardPointLights = {}
-    local hazardSideOffsets = { -halfWidth * 0.68, halfWidth * 0.68 }
-    local rearRotOffset = CFrame.Angles(0, math.pi, 0)
-
-    for i, sideOffset in ipairs(hazardSideOffsets) do
-        local rearLocalPos = Vector3.new(centerX, centerY + 0.05, centerZ) - (forwardLocalDir * (rearDist + 0.12)) + (rightLocalDir * sideOffset)
-        local rearWorldPos = spawnCFrame:PointToWorldSpace(rearLocalPos)
-
-        local hazardEmitter = Instance.new("Part")
-        hazardEmitter.Name = "RearHazardLightEmitter_" .. tostring(i)
-        hazardEmitter.Size = Vector3.new(0.2, 0.2, 0.2)
-        hazardEmitter.Transparency = 1
-        hazardEmitter.Anchored = true
-        hazardEmitter.CanCollide = false
-        hazardEmitter.CanQuery = false
-        hazardEmitter.CastShadow = false
-        hazardEmitter.CFrame = CFrame.new(rearWorldPos) * spawnRotOnly * rearRotOffset
-        hazardEmitter.Parent = model
-
-        local rearSpot = Instance.new("SpotLight")
-        rearSpot.Name = "RearHazardSpotLight"
-        rearSpot.Color = HAZARD_RED
-        rearSpot.Brightness = 5
-        rearSpot.Range = 40
-        rearSpot.Angle = 75
-        rearSpot.Face = Enum.NormalId.Front
-        rearSpot.Shadows = false
-        rearSpot.Enabled = false
-        rearSpot.Parent = hazardEmitter
-
-        local rearPoint = Instance.new("PointLight")
-        rearPoint.Name = "RearHazardGlow"
-        rearPoint.Color = HAZARD_RED
-        rearPoint.Brightness = 3.5
-        rearPoint.Range = 12
-        rearPoint.Shadows = false
-        rearPoint.Enabled = false
-        rearPoint.Parent = hazardEmitter
-
-        table.insert(rearHazardParts, hazardEmitter)
-        table.insert(rearHazardSpotLights, rearSpot)
-        table.insert(rearHazardPointLights, rearPoint)
-    end
-
-    local cabinLocalCenter = Vector3.new(centerX, centerY + 0.4, centerZ)
-    if #seatPositions > 0 then
-        local sumSeat = Vector3.zero
-        for _, sp in ipairs(seatPositions) do
-            sumSeat = sumSeat + sp
-        end
-        cabinLocalCenter = (sumSeat / #seatPositions) + Vector3.new(0, 1.8, 0)
-    end
-
-    local cabinEmitter = Instance.new("Part")
-    cabinEmitter.Name = "CabinLightEmitter"
-    cabinEmitter.Size = Vector3.new(0.2, 0.2, 0.2)
-    cabinEmitter.Transparency = 1
-    cabinEmitter.Anchored = true
-    cabinEmitter.CanCollide = false
-    cabinEmitter.CanQuery = false
-    cabinEmitter.CastShadow = false
-    cabinEmitter.CFrame = CFrame.new(spawnCFrame:PointToWorldSpace(cabinLocalCenter))
-    cabinEmitter.Parent = model
-
-    local cabinPointLight = Instance.new("PointLight")
-    cabinPointLight.Name = "CabinPointLight"
-    cabinPointLight.Color = CABIN_ORANGE
-    cabinPointLight.Brightness = 2.6
-    cabinPointLight.Range = 18
-    cabinPointLight.Shadows = false
-    cabinPointLight.Enabled = false
-    cabinPointLight.Parent = cabinEmitter
-
-    local wheelAssemblies = {}
-    local partToWheelAssembly = {}
-
-    if wheelsGroup then
-        local wheelSubContainers = {}
-        for _, child in ipairs(wheelsGroup:GetChildren()) do
-            if child:IsA("Model") or child:IsA("Folder") or child:IsA("BasePart") then
-                table.insert(wheelSubContainers, child)
+        for _, desc in ipairs(container:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                table.insert(wParts, desc)
             end
         end
 
-        if #wheelSubContainers == 0 then
-            table.insert(wheelSubContainers, wheelsGroup)
-        end
-
-        for idx, container in ipairs(wheelSubContainers) do
-            local wParts = {}
-            if container:IsA("BasePart") then
-                table.insert(wParts, container)
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if desc:IsA("BasePart") then
-                    table.insert(wParts, desc)
-                end
-            end
-
-            if #wParts > 0 then
-                local wMinX, wMaxX = math.huge, -math.huge
-                local wMinY, wMaxY = math.huge, -math.huge
-                local wMinZ, wMaxZ = math.huge, -math.huge
-                for _, wp in ipairs(wParts) do
-                    local rel = vehicleBasis:ToObjectSpace(wp.CFrame)
-                    local h = wp.Size * 0.5
-                    for sx = -1, 1, 2 do
-                        for sy = -1, 1, 2 do
-                            for sz = -1, 1, 2 do
-                                local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
-                                if c.X < wMinX then wMinX = c.X end
-                                if c.X > wMaxX then wMaxX = c.X end
-                                if c.Y < wMinY then wMinY = c.Y end
-                                if c.Y > wMaxY then wMaxY = c.Y end
-                                if c.Z < wMinZ then wMinZ = c.Z end
-                                if c.Z > wMaxZ then wMaxZ = c.Z end
-                            end
+        if #wParts > 0 then
+            local wMinX, wMaxX = math.huge, -math.huge
+            local wMinY, wMaxY = math.huge, -math.huge
+            local wMinZ, wMaxZ = math.huge, -math.huge
+            for _, wp in ipairs(wParts) do
+                local rel = vehicleBasis:ToObjectSpace(wp.CFrame)
+                local h = wp.Size * 0.5
+                for sx = -1, 1, 2 do
+                    for sy = -1, 1, 2 do
+                        for sz = -1, 1, 2 do
+                            local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+                            if c.X < wMinX then wMinX = c.X end
+                            if c.X > wMaxX then wMaxX = c.X end
+                            if c.Y < wMinY then wMinY = c.Y end
+                            if c.Y > wMaxY then wMaxY = c.Y end
+                            if c.Z < wMinZ then wMinZ = c.Z end
+                            if c.Z > wMaxZ then wMaxZ = c.Z end
                         end
                     end
                 end
+            end
 
-                local centerLocal = Vector3.new((wMinX + wMaxX) * 0.5, (wMinY + wMaxY) * 0.5, (wMinZ + wMaxZ) * 0.5)
-                local radius = math.max((wMaxY - wMinY) * 0.5, (wMaxZ - wMinZ) * 0.5, 1.2)
-                local isFrontSteer = (idx == 1 or idx == 2)
+            local centerLocal = Vector3.new((wMinX + wMaxX) * 0.5, (wMinY + wMaxY) * 0.5, (wMinZ + wMaxZ) * 0.5)
+            local radius = math.max((wMaxY - wMinY) * 0.5, (wMaxZ - wMinZ) * 0.5, 1.2)
+            local isFrontSteer = (idx == 1 or idx == 2)
 
-                local partOffsets = {}
-                for _, wp in ipairs(wParts) do
-                    local wpRel = vehicleBasis:ToObjectSpace(wp.CFrame)
-                    partOffsets[wp] = CFrame.new(centerLocal):ToObjectSpace(wpRel)
-                    partToWheelAssembly[wp] = true
+            local partOffsets = {}
+            for _, wp in ipairs(wParts) do
+                local wpRel = vehicleBasis:ToObjectSpace(wp.CFrame)
+                partOffsets[wp] = CFrame.new(centerLocal):ToObjectSpace(wpRel)
+                partToWheelAssembly[wp] = true
+            end
+
+            table.insert(wheelAssemblies, {
+                centerLocal = centerLocal,
+                bottomLocalY = wMinY,
+                radius = radius,
+                isFrontSteer = isFrontSteer,
+                parts = wParts,
+                partOffsets = partOffsets,
+                currentTravelY = 0,
+                targetTravelY = 0
+            })
+        end
+    end
+end
+
+local anemometerModel = model:FindFirstChild("YOUNG HD propeller anemometer", true)
+local propellerPart = nil
+if anemometerModel then
+    local meshParts = {}
+    for _, child in ipairs(anemometerModel:GetChildren()) do
+        if child:IsA("MeshPart") then
+            table.insert(meshParts, child)
+        end
+    end
+    propellerPart = meshParts[2]
+end
+
+local propellerSpinAxis = "Z"
+if propellerPart then
+    local s = propellerPart.Size
+    if s.X <= s.Y and s.X <= s.Z then
+        propellerSpinAxis = "X"
+    elseif s.Y <= s.X and s.Y <= s.Z then
+        propellerSpinAxis = "Y"
+    else
+        propellerSpinAxis = "Z"
+    end
+end
+
+local bodyParts = {}
+local bodyRelCFrames = {}
+local spikeParts = {}
+local spikeRelCFrames = {}
+local spikeTargetOffsets = {}
+
+for _, part in ipairs(model:GetDescendants()) do
+    if part:IsA("BasePart") then
+        local isWheel = partToWheelAssembly[part] or wheelPartSet[part]
+        if not isWheel then
+            table.insert(bodyParts, part)
+            bodyRelCFrames[part] = vehicleBasis:ToObjectSpace(part.CFrame)
+        end
+        if string.find(string.lower(part.Name), "spike middle") then
+            table.insert(spikeParts, part)
+            spikeRelCFrames[part] = vehicleBasis:ToObjectSpace(part.CFrame)
+            local localXWorld = part.CFrame.RightVector
+            local sign = localXWorld.Y <= 0 and 1 or -1
+            spikeTargetOffsets[part] = SPIKE_DROP_DISTANCE * sign
+        end
+    end
+end
+
+local soundParent = (model:IsA("Model") and model.PrimaryPart) or (model:IsA("BasePart") and model) or model:FindFirstChildWhichIsA("BasePart", true) or workspace
+
+local airSound = Instance.new("Sound")
+airSound.Name = "AirbagSound"
+airSound.SoundId = "rbxassetid://" .. tostring(SOUND_ID)
+airSound.Volume = 1
+airSound:SetAttribute("MSFSR_VehicleAudio", true)
+airSound.Parent = soundParent
+
+local spikeDownSound = Instance.new("Sound")
+spikeDownSound.Name = "SpikeDownSound"
+spikeDownSound.SoundId = "rbxassetid://" .. tostring(SPIKE_DOWN_SOUND_ID)
+spikeDownSound.Volume = 1
+spikeDownSound:SetAttribute("MSFSR_VehicleAudio", true)
+spikeDownSound.Parent = soundParent
+
+local spikeUpSound = Instance.new("Sound")
+spikeUpSound.Name = "SpikeUpSound"
+spikeUpSound.SoundId = "rbxassetid://" .. tostring(SPIKE_UP_SOUND_ID)
+spikeUpSound.Volume = 1
+spikeUpSound:SetAttribute("MSFSR_VehicleAudio", true)
+spikeUpSound.Parent = soundParent
+
+local engineStartupSound = Instance.new("Sound")
+engineStartupSound.Name = "EngineStartupSound"
+engineStartupSound.SoundId = "rbxassetid://" .. tostring(ENGINE_STARTUP_SOUND_ID)
+engineStartupSound.Volume = 1.6
+engineStartupSound.Looped = false
+engineStartupSound:SetAttribute("MSFSR_VehicleAudio", true)
+engineStartupSound.Parent = soundParent
+
+local engineIdleSound = Instance.new("Sound")
+engineIdleSound.Name = "EngineIdleSound"
+engineIdleSound.SoundId = "rbxassetid://" .. tostring(ENGINE_IDLE_SOUND_ID)
+engineIdleSound.Volume = 2.6
+engineIdleSound.Looped = true
+engineIdleSound:SetAttribute("MSFSR_VehicleAudio", true)
+engineIdleSound.Parent = soundParent
+
+task.spawn(function()
+    local startTime = tick()
+    while (not airSound.IsLoaded or not spikeDownSound.IsLoaded or not spikeUpSound.IsLoaded or not engineStartupSound.IsLoaded or not engineIdleSound.IsLoaded) and tick() - startTime < 5 do
+        task.wait(0.05)
+    end
+end)
+
+_G.MSFSR_VehicleContext = {
+    model = model,
+    VEHICLE_TAG = VEHICLE_TAG,
+    RENDER_STEP_NAME = RENDER_STEP_NAME,
+    DROP_DEPTH = DROP_DEPTH,
+    FALLBACK_DROP_DURATION = FALLBACK_DROP_DURATION,
+    RAISE_MULTIPLIER = RAISE_MULTIPLIER,
+    FALLBACK_SPIKE_DOWN_DURATION = FALLBACK_SPIKE_DOWN_DURATION,
+    FALLBACK_SPIKE_UP_DURATION = FALLBACK_SPIKE_UP_DURATION,
+    MAX_SPEED_MPH = MAX_SPEED_MPH,
+    MAX_REVERSE_MPH = MAX_REVERSE_MPH,
+    MPH_TO_STUDS = MPH_TO_STUDS,
+    TIRE_CLEARANCE = TIRE_CLEARANCE,
+    NEON_ORANGE = NEON_ORANGE,
+    lightParts = lightParts,
+    beamSpotLights = beamSpotLights,
+    rearHazardParts = rearHazardParts,
+    rearHazardSpotLights = rearHazardSpotLights,
+    rearHazardPointLights = rearHazardPointLights,
+    cabinPointLight = cabinPointLight,
+    wheelAssemblies = wheelAssemblies,
+    lowestWheelLocalY = lowestWheelLocalY,
+    standingSurfaceY = standingSurfaceY,
+    currentVehicleCFrame = currentVehicleCFrame,
+    spanZ = spanZ,
+    halfWidth = halfWidth,
+    propellerPart = propellerPart,
+    propellerSpinAxis = propellerSpinAxis,
+    bodyParts = bodyParts,
+    bodyRelCFrames = bodyRelCFrames,
+    spikeParts = spikeParts,
+    spikeRelCFrames = spikeRelCFrames,
+    spikeTargetOffsets = spikeTargetOffsets,
+    airSound = airSound,
+    spikeDownSound = spikeDownSound,
+    spikeUpSound = spikeUpSound,
+    engineStartupSound = engineStartupSound,
+    engineIdleSound = engineIdleSound,
+    buildGroundFilter = buildGroundFilter,
+    raycastSolidGround = raycastSolidGround,
+    ready = true
+}
+
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local ctx = _G.MSFSR_VehicleContext
+if not ctx or not ctx.ready or not ctx.model or not ctx.model.Parent then
+    warn("[MSFSR] Run Part 1 first to spawn the vehicle before running Part 2.")
+    return
+end
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+
+local model = ctx.model
+local RENDER_STEP_NAME = ctx.RENDER_STEP_NAME
+local DROP_DEPTH = ctx.DROP_DEPTH
+local FALLBACK_DROP_DURATION = ctx.FALLBACK_DROP_DURATION
+local RAISE_MULTIPLIER = ctx.RAISE_MULTIPLIER
+local FALLBACK_SPIKE_DOWN_DURATION = ctx.FALLBACK_SPIKE_DOWN_DURATION
+local FALLBACK_SPIKE_UP_DURATION = ctx.FALLBACK_SPIKE_UP_DURATION
+local MAX_SPEED_MPH = ctx.MAX_SPEED_MPH
+local MAX_REVERSE_MPH = ctx.MAX_REVERSE_MPH
+local MPH_TO_STUDS = ctx.MPH_TO_STUDS
+local TIRE_CLEARANCE = ctx.TIRE_CLEARANCE
+local NEON_ORANGE = ctx.NEON_ORANGE
+
+local lightParts = ctx.lightParts
+local beamSpotLights = ctx.beamSpotLights
+local rearHazardParts = ctx.rearHazardParts
+local rearHazardSpotLights = ctx.rearHazardSpotLights
+local rearHazardPointLights = ctx.rearHazardPointLights
+local cabinPointLight = ctx.cabinPointLight
+local wheelAssemblies = ctx.wheelAssemblies
+local lowestWheelLocalY = ctx.lowestWheelLocalY
+local standingSurfaceY = ctx.standingSurfaceY
+local currentVehicleCFrame = ctx.currentVehicleCFrame
+local spanZ = ctx.spanZ
+local halfWidth = ctx.halfWidth
+local propellerPart = ctx.propellerPart
+local propellerSpinAxis = ctx.propellerSpinAxis
+local bodyParts = ctx.bodyParts
+local bodyRelCFrames = ctx.bodyRelCFrames
+local spikeParts = ctx.spikeParts
+local spikeRelCFrames = ctx.spikeRelCFrames
+local spikeTargetOffsets = ctx.spikeTargetOffsets
+local airSound = ctx.airSound
+local spikeDownSound = ctx.spikeDownSound
+local spikeUpSound = ctx.spikeUpSound
+local engineStartupSound = ctx.engineStartupSound
+local engineIdleSound = ctx.engineIdleSound
+local buildGroundFilter = ctx.buildGroundFilter
+local raycastSolidGround = ctx.raycastSolidGround
+
+pcall(function()
+    RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
+end)
+
+local activeSeatedSeat = nil
+local isDriverSeated = false
+local activePlayerWeld = nil
+local activeJumpConnection = nil
+local seatCooldowns = {}
+local driveScreenGui = nil
+
+local function setDriveGuiVisible(visible)
+    if driveScreenGui and driveScreenGui.Parent then
+        driveScreenGui.Enabled = visible
+    end
+end
+
+local isMuffledActive = false
+local trackedMuffledSounds = {}
+local lastFullSoundScan = 0
+
+local function applyMuffleToSound(snd)
+    if not snd or not snd:IsA("Sound") then return end
+    if snd:GetAttribute("MSFSR_VehicleAudio") then return end
+    if isMuffledActive then
+        local eq = snd:FindFirstChild("MSFSR_DirectMuffleEQ")
+        if not eq then
+            eq = Instance.new("EqualizerSoundEffect")
+            eq.Name = "MSFSR_DirectMuffleEQ"
+            eq.HighGain = -60
+            eq.MidGain = -28
+            eq.LowGain = 4
+            eq.Priority = 9999
+            eq.Parent = snd
+        end
+        eq.Enabled = true
+        trackedMuffledSounds[snd] = true
+    end
+end
+
+local function scanAndMuffleAllSounds()
+    for _, inst in ipairs(game:GetDescendants()) do
+        if inst:IsA("Sound") then
+            applyMuffleToSound(inst)
+        end
+    end
+end
+
+local descAddedConn = game.DescendantAdded:Connect(function(desc)
+    if isMuffledActive and desc:IsA("Sound") then
+        applyMuffleToSound(desc)
+    end
+end)
+
+local function setCabinMuffleState(shouldMuffle)
+    if isMuffledActive == shouldMuffle then return end
+    isMuffledActive = shouldMuffle
+    if shouldMuffle then
+        scanAndMuffleAllSounds()
+    else
+        for snd, _ in pairs(trackedMuffledSounds) do
+            if snd and snd.Parent then
+                local eq = snd:FindFirstChild("MSFSR_DirectMuffleEQ")
+                if eq then
+                    eq:Destroy()
                 end
+            end
+        end
+        table.clear(trackedMuffledSounds)
+    end
+end
 
-                table.insert(wheelAssemblies, {
-                    centerLocal = centerLocal,
-                    bottomLocalY = wMinY,
-                    radius = radius,
-                    isFrontSteer = isFrontSteer,
-                    parts = wParts,
-                    partOffsets = partOffsets,
-                    currentTravelY = 0,
-                    targetTravelY = 0
-                })
+local function isCameraInFirstPerson()
+    local cam = workspace.CurrentCamera
+    if not cam then return false end
+    local curChar = player.Character
+    if curChar then
+        local head = curChar:FindFirstChild("Head")
+        if head then
+            if head.LocalTransparencyModifier > 0.45 then
+                return true
+            end
+            if (cam.CFrame.Position - head.Position).Magnitude < 1.8 then
+                return true
             end
         end
     end
+    return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.25
+end
 
-    local anemometerModel = model:FindFirstChild("YOUNG HD propeller anemometer", true)
-    local propellerPart = nil
-    if anemometerModel then
-        local meshParts = {}
-        for _, child in ipairs(anemometerModel:GetChildren()) do
-            if child:IsA("MeshPart") then
-                table.insert(meshParts, child)
-            end
-        end
-        propellerPart = meshParts[2]
+local engineSequenceToken = 0
+local currentEngineRpm = 0
+local engineRunning = false
+local engineIconBtn = nil
+
+local function updateEngineVisuals()
+    if engineIconBtn and engineIconBtn.Parent then
+        engineIconBtn.BackgroundColor3 = engineRunning and Color3.fromRGB(42, 155, 95) or Color3.fromRGB(165, 38, 38)
+    end
+end
+
+local function stopEngineAudio()
+    engineSequenceToken = engineSequenceToken + 1
+    currentEngineRpm = 0
+    if engineStartupSound then
+        engineStartupSound:Stop()
+    end
+    if engineIdleSound then
+        engineIdleSound:Stop()
+    end
+end
+
+local function startEngineAudio()
+    engineSequenceToken = engineSequenceToken + 1
+    local token = engineSequenceToken
+    currentEngineRpm = 0
+
+    if engineIdleSound then
+        engineIdleSound:Stop()
+    end
+    if engineStartupSound then
+        engineStartupSound:Stop()
+        engineStartupSound.TimePosition = 0
+        engineStartupSound:Play()
     end
 
-    local propellerSpinAxis = "Z"
-    if propellerPart then
-        local s = propellerPart.Size
-        if s.X <= s.Y and s.X <= s.Z then
-            propellerSpinAxis = "X"
-        elseif s.Y <= s.X and s.Y <= s.Z then
-            propellerSpinAxis = "Y"
+    task.spawn(function()
+        if engineStartupSound then
+            local waitStart = tick()
+            while not engineStartupSound.IsLoaded and tick() - waitStart < 3 do
+                task.wait(0.05)
+            end
+            local startupLen = (engineStartupSound.IsLoaded and engineStartupSound.TimeLength > 0) and engineStartupSound.TimeLength or 1.4
+            local transitionDelay = math.max(0.25, startupLen - 0.35)
+            task.wait(transitionDelay)
         else
-            propellerSpinAxis = "Z"
+            task.wait(1.0)
         end
-    end
 
-    local bodyParts = {}
-    local bodyRelCFrames = {}
-    local spikeParts = {}
-    local spikeRelCFrames = {}
-    local spikeTargetOffsets = {}
-
-    for _, part in ipairs(model:GetDescendants()) do
-        if part:IsA("BasePart") then
-            local isWheel = partToWheelAssembly[part] or wheelPartSet[part]
-            if not isWheel then
-                table.insert(bodyParts, part)
-                bodyRelCFrames[part] = vehicleBasis:ToObjectSpace(part.CFrame)
-            end
-            if string.find(string.lower(part.Name), "spike middle") then
-                table.insert(spikeParts, part)
-                spikeRelCFrames[part] = vehicleBasis:ToObjectSpace(part.CFrame)
-                local localXWorld = part.CFrame.RightVector
-                local sign = localXWorld.Y <= 0 and 1 or -1
-                spikeTargetOffsets[part] = SPIKE_DROP_DISTANCE * sign
-            end
-        end
-    end
-
-    local activeSeatedSeat = nil
-    local isDriverSeated = false
-    local activePlayerWeld = nil
-    local activeJumpConnection = nil
-    local seatCooldowns = {}
-    local driveScreenGui = nil
-
-    local function setDriveGuiVisible(visible)
-        if driveScreenGui and driveScreenGui.Parent then
-            driveScreenGui.Enabled = visible
-        end
-    end
-
-    local isMuffledActive = false
-    local trackedMuffledSounds = {}
-    local lastFullSoundScan = 0
-
-    local function applyMuffleToSound(snd)
-        if not snd or not snd:IsA("Sound") then return end
-        if snd:GetAttribute("MSFSR_VehicleAudio") then return end
-        if isMuffledActive then
-            local eq = snd:FindFirstChild("MSFSR_DirectMuffleEQ")
-            if not eq then
-                eq = Instance.new("EqualizerSoundEffect")
-                eq.Name = "MSFSR_DirectMuffleEQ"
-                eq.HighGain = -60
-                eq.MidGain = -28
-                eq.LowGain = 4
-                eq.Priority = 9999
-                eq.Parent = snd
-            end
-            eq.Enabled = true
-            trackedMuffledSounds[snd] = true
-        end
-    end
-
-    local function scanAndMuffleAllSounds()
-        for _, inst in ipairs(game:GetDescendants()) do
-            if inst:IsA("Sound") then
-                applyMuffleToSound(inst)
-            end
-        end
-    end
-
-    local descAddedConn = game.DescendantAdded:Connect(function(desc)
-        if isMuffledActive and desc:IsA("Sound") then
-            applyMuffleToSound(desc)
+        if engineSequenceToken == token and isDriverSeated and engineRunning and engineIdleSound then
+            engineIdleSound.PlaybackSpeed = 0.85
+            engineIdleSound.Volume = 0
+            engineIdleSound.TimePosition = 0
+            engineIdleSound:Play()
+            TweenService:Create(engineIdleSound, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Volume = 2.6
+            }):Play()
         end
     end)
+end
 
-    local function setCabinMuffleState(shouldMuffle)
-        if isMuffledActive == shouldMuffle then return end
-        isMuffledActive = shouldMuffle
-        if shouldMuffle then
-            scanAndMuffleAllSounds()
-        else
-            for snd, _ in pairs(trackedMuffledSounds) do
-                if snd and snd.Parent then
-                    local eq = snd:FindFirstChild("MSFSR_DirectMuffleEQ")
-                    if eq then
-                        eq:Destroy()
-                    end
-                end
+local cruiseControlActive = false
+local cruiseTargetSpeed = 0
+local cruiseIconBtn = nil
+
+local function updateCruiseVisuals()
+    if cruiseIconBtn and cruiseIconBtn.Parent then
+        cruiseIconBtn.BackgroundColor3 = cruiseControlActive and Color3.fromRGB(42, 155, 95) or Color3.fromRGB(32, 34, 40)
+    end
+end
+
+local function setCruiseControl(enabled, targetSpd)
+    cruiseControlActive = enabled
+    cruiseTargetSpeed = enabled and (targetSpd or 0) or 0
+    updateCruiseVisuals()
+end
+
+local function setEngineState(running)
+    if engineRunning == running then return end
+    engineRunning = running
+    updateEngineVisuals()
+    if running then
+        if isDriverSeated then
+            startEngineAudio()
+        end
+    else
+        setCruiseControl(false, 0)
+        stopEngineAudio()
+    end
+end
+
+local function toggleEngineState()
+    setEngineState(not engineRunning)
+end
+
+local isGuiHidden = false
+local savedExternalGuis = {}
+local externalGuiConn1 = nil
+local externalGuiConn2 = nil
+local hideBtn = nil
+local mainFrame = nil
+
+local function hideExternalGuiObject(guiObj)
+    if not guiObj or guiObj == driveScreenGui then return end
+    pcall(function()
+        if guiObj:IsA("LayerCollector") then
+            if savedExternalGuis[guiObj] == nil then
+                savedExternalGuis[guiObj] = guiObj.Enabled
             end
-            table.clear(trackedMuffledSounds)
+            guiObj.Enabled = false
         end
+    end)
+end
+
+local function setAllGuiHidden(hidden)
+    isGuiHidden = hidden
+    if mainFrame and mainFrame.Parent then
+        mainFrame.Visible = not hidden
+    end
+    if hideBtn and hideBtn.Parent then
+        hideBtn.Text = hidden and "Show GUI" or "Hide GUI"
     end
 
-    local function isCameraInFirstPerson()
-        local cam = workspace.CurrentCamera
-        if not cam then return false end
-        local curChar = player.Character
-        if curChar then
-            local head = curChar:FindFirstChild("Head")
-            if head then
-                if head.LocalTransparencyModifier > 0.45 then
-                    return true
-                end
-                if (cam.CFrame.Position - head.Position).Magnitude < 1.8 then
-                    return true
-                end
-            end
-        end
-        return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.25
-    end
-
-    local engineStartupSound = nil
-    local engineIdleSound = nil
-    local engineSequenceToken = 0
-    local currentEngineRpm = 0
-    local engineRunning = false
-    local engineIconBtn = nil
-
-    local function updateEngineVisuals()
-        if engineIconBtn and engineIconBtn.Parent then
-            engineIconBtn.BackgroundColor3 = engineRunning and Color3.fromRGB(42, 155, 95) or Color3.fromRGB(165, 38, 38)
-        end
-    end
-
-    local function stopEngineAudio()
-        engineSequenceToken = engineSequenceToken + 1
-        currentEngineRpm = 0
-        if engineStartupSound then
-            engineStartupSound:Stop()
-        end
-        if engineIdleSound then
-            engineIdleSound:Stop()
-        end
-    end
-
-    local function startEngineAudio()
-        engineSequenceToken = engineSequenceToken + 1
-        local token = engineSequenceToken
-        currentEngineRpm = 0
-
-        if engineIdleSound then
-            engineIdleSound:Stop()
-        end
-        if engineStartupSound then
-            engineStartupSound:Stop()
-            engineStartupSound.TimePosition = 0
-            engineStartupSound:Play()
-        end
-
-        task.spawn(function()
-            if engineStartupSound then
-                local waitStart = tick()
-                while not engineStartupSound.IsLoaded and tick() - waitStart < 3 do
-                    task.wait(0.05)
-                end
-                local startupLen = (engineStartupSound.IsLoaded and engineStartupSound.TimeLength > 0) and engineStartupSound.TimeLength or 1.4
-                local transitionDelay = math.max(0.25, startupLen - 0.35)
-                task.wait(transitionDelay)
-            else
-                task.wait(1.0)
-            end
-
-            if engineSequenceToken == token and isDriverSeated and engineRunning and engineIdleSound then
-                engineIdleSound.PlaybackSpeed = 0.85
-                engineIdleSound.Volume = 0
-                engineIdleSound.TimePosition = 0
-                engineIdleSound:Play()
-                TweenService:Create(engineIdleSound, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Volume = 2.6
-                }):Play()
-            end
-        end)
-    end
-
-    local cruiseControlActive = false
-    local cruiseTargetSpeed = 0
-    local cruiseIconBtn = nil
-
-    local function updateCruiseVisuals()
-        if cruiseIconBtn and cruiseIconBtn.Parent then
-            cruiseIconBtn.BackgroundColor3 = cruiseControlActive and Color3.fromRGB(42, 155, 95) or Color3.fromRGB(32, 34, 40)
-        end
-    end
-
-    local function setCruiseControl(enabled, targetSpd)
-        cruiseControlActive = enabled
-        cruiseTargetSpeed = enabled and (targetSpd or 0) or 0
-        updateCruiseVisuals()
-    end
-
-    local function setEngineState(running)
-        if engineRunning == running then return end
-        engineRunning = running
-        updateEngineVisuals()
-        if running then
-            if isDriverSeated then
-                startEngineAudio()
-            end
-        else
-            setCruiseControl(false, 0)
-            stopEngineAudio()
-        end
-    end
-
-    local function toggleEngineState()
-        setEngineState(not engineRunning)
-    end
-    local isGuiHidden = false
-    local savedExternalGuis = {}
-    local externalGuiConn1 = nil
-    local externalGuiConn2 = nil
-    local hideBtn = nil
-    local mainFrame = nil
-
-    local function hideExternalGuiObject(guiObj)
-        if not guiObj or guiObj == driveScreenGui then return end
-        pcall(function()
-            if guiObj:IsA("LayerCollector") then
-                if savedExternalGuis[guiObj] == nil then
-                    savedExternalGuis[guiObj] = guiObj.Enabled
-                end
-                guiObj.Enabled = false
-            end
-        end)
-    end
-
-    local function setAllGuiHidden(hidden)
-        isGuiHidden = hidden
-        if mainFrame and mainFrame.Parent then
-            mainFrame.Visible = not hidden
-        end
-        if hideBtn and hideBtn.Parent then
-            hideBtn.Text = hidden and "Show GUI" or "Hide GUI"
-        end
-
-        if hidden then
-            local pGui = player:FindFirstChild("PlayerGui")
-            local hiddenUi = (type(gethui) == "function") and gethui() or nil
-            for _, container in ipairs({ CoreGui, pGui, hiddenUi }) do
-                if container then
-                    pcall(function()
-                        for _, child in ipairs(container:GetChildren()) do
-                            hideExternalGuiObject(child)
-                        end
-                    end)
-                end
-            end
-            if not externalGuiConn1 then
+    if hidden then
+        local pGui = player:FindFirstChild("PlayerGui")
+        local hiddenUi = (type(gethui) == "function") and gethui() or nil
+        for _, container in ipairs({ CoreGui, pGui, hiddenUi }) do
+            if container then
                 pcall(function()
-                    externalGuiConn1 = CoreGui.ChildAdded:Connect(function(child)
-                        if isGuiHidden then
-                            hideExternalGuiObject(child)
-                        end
-                    end)
-                end)
-            end
-            if pGui and not externalGuiConn2 then
-                externalGuiConn2 = pGui.ChildAdded:Connect(function(child)
-                    if isGuiHidden then
+                    for _, child in ipairs(container:GetChildren()) do
                         hideExternalGuiObject(child)
                     end
                 end)
             end
-        else
-            if externalGuiConn1 then
-                externalGuiConn1:Disconnect()
-                externalGuiConn1 = nil
-            end
-            if externalGuiConn2 then
-                externalGuiConn2:Disconnect()
-                externalGuiConn2 = nil
-            end
-            for guiObj, wasEnabled in pairs(savedExternalGuis) do
-                pcall(function()
-                    if guiObj and guiObj.Parent and guiObj:IsA("LayerCollector") then
-                        guiObj.Enabled = wasEnabled
+        end
+        if not externalGuiConn1 then
+            pcall(function()
+                externalGuiConn1 = CoreGui.ChildAdded:Connect(function(child)
+                    if isGuiHidden then
+                        hideExternalGuiObject(child)
                     end
                 end)
-            end
-            table.clear(savedExternalGuis)
+            end)
         end
+        if pGui and not externalGuiConn2 then
+            externalGuiConn2 = pGui.ChildAdded:Connect(function(child)
+                if isGuiHidden then
+                    hideExternalGuiObject(child)
+                end
+            end)
+        end
+    else
+        if externalGuiConn1 then
+            externalGuiConn1:Disconnect()
+            externalGuiConn1 = nil
+        end
+        if externalGuiConn2 then
+            externalGuiConn2:Disconnect()
+            externalGuiConn2 = nil
+        end
+        for guiObj, wasEnabled in pairs(savedExternalGuis) do
+            pcall(function()
+                if guiObj and guiObj.Parent and guiObj:IsA("LayerCollector") then
+                    guiObj.Enabled = wasEnabled
+                end
+            end)
+        end
+        table.clear(savedExternalGuis)
+    end
+end
+
+local function exitCustomSeat(seatPart)
+    if not activeSeatedSeat then return end
+    local exitingSeat = seatPart or activeSeatedSeat
+    activeSeatedSeat = nil
+    isDriverSeated = false
+    engineRunning = false
+    updateEngineVisuals()
+    setCruiseControl(false, 0)
+    if isGuiHidden then
+        setAllGuiHidden(false)
+    end
+    setDriveGuiVisible(false)
+    setCabinMuffleState(isCameraInFirstPerson())
+    stopEngineAudio()
+
+    if activePlayerWeld and activePlayerWeld.Parent then
+        activePlayerWeld:Destroy()
+    end
+    activePlayerWeld = nil
+
+    if activeJumpConnection then
+        activeJumpConnection:Disconnect()
+    end
+    activeJumpConnection = nil
+
+    seatCooldowns[exitingSeat] = tick() + 1.2
+
+    local curChar = player.Character
+    local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+    local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+
+    if curRoot and exitingSeat and exitingSeat.Parent then
+        curRoot.CFrame = exitingSeat.CFrame * CFrame.new(-6, 2, 0)
     end
 
-    local function exitCustomSeat(seatPart)
-        if not activeSeatedSeat then return end
-        local exitingSeat = seatPart or activeSeatedSeat
-        activeSeatedSeat = nil
-        isDriverSeated = false
-        engineRunning = false
-        updateEngineVisuals()
+    if curHum then
+        curHum.Sit = false
+    end
+end
+
+local function enterCustomSeat(seatPart, isDriver)
+    if activeSeatedSeat or not seatPart or not seatPart.Parent then return end
+    if seatCooldowns[seatPart] and tick() < seatCooldowns[seatPart] then return end
+
+    local curChar = player.Character
+    local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+    local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+
+    if curRoot and curHum and curHum.Health > 0 then
+        activeSeatedSeat = seatPart
+        isDriverSeated = isDriver
         setCruiseControl(false, 0)
+        setDriveGuiVisible(isDriver)
+        setCabinMuffleState(isCameraInFirstPerson())
+
+        if isDriver then
+            engineRunning = true
+            updateEngineVisuals()
+            startEngineAudio()
+        end
+
+        curRoot.CFrame = seatPart.CFrame * CFrame.new(0, 1.5, 0)
+        curHum.Sit = true
+
+        activePlayerWeld = Instance.new("WeldConstraint")
+        activePlayerWeld.Name = "ForcedLocalSeatLock"
+        activePlayerWeld.Part0 = seatPart
+        activePlayerWeld.Part1 = curRoot
+        activePlayerWeld.Parent = curRoot
+
+        activeJumpConnection = curHum:GetPropertyChangedSignal("Jump"):Connect(function()
+            if curHum.Jump then
+                exitCustomSeat(seatPart)
+            end
+        end)
+    end
+end
+
+local function bindIsolatedSeat(seatObj)
+    local seatPart = nil
+    if seatObj:IsA("BasePart") then
+        seatPart = seatObj
+    else
+        seatPart = seatObj:FindFirstChildWhichIsA("BasePart", true)
+    end
+    if not seatPart then return end
+
+    local lowerObj = string.lower(seatObj.Name)
+    local lowerPart = string.lower(seatPart.Name)
+    local isDriver = (lowerObj == "driveseat" or lowerObj == "driverseat" or lowerPart == "driveseat" or lowerPart == "driverseat")
+
+    if seatPart:IsA("Seat") or seatPart:IsA("VehicleSeat") then
+        seatPart.Disabled = true
+    end
+
+    local seatScript = Instance.new("LocalScript")
+    seatScript.Name = "IsolatedSeatingSystem"
+    seatScript.Parent = seatObj
+
+    seatPart.Touched:Connect(function(hit)
+        local curChar = player.Character
+        if curChar and hit and hit:IsDescendantOf(curChar) then
+            enterCustomSeat(seatPart, isDriver)
+        end
+    end)
+end
+
+for _, obj in ipairs(model:GetDescendants()) do
+    if obj.Name == "Seat" or obj.Name == "DriveSeat" or obj.Name == "DriverSeat" then
+        bindIsolatedSeat(obj)
+    end
+end
+
+local bodyOffset = 0
+local bounceOffsetY = 0
+local bounceVelY = 0
+local rockPitch = 0
+local rockPitchVel = 0
+local rockRoll = 0
+local rockRollVel = 0
+
+local spikeProgress = 0
+local propellerAngle = 0
+local wheelSpinAngle = 0
+local currentSteerAngle = 0
+local bodyPitch = 0
+local bodyRoll = 0
+local currentForwardSpeed = 0
+local currentYawRate = 0
+
+local stateRef = {
+    forward = false,
+    reverse = false,
+    left = false,
+    right = false,
+    brake = false,
+    currentSpeed = 0
+}
+_G.D1DriveStateRef = stateRef
+
+local function haltVehicleImmediately()
+    local speedBeforeHalt = currentForwardSpeed
+    if math.abs(speedBeforeHalt) > 2.5 then
+        local impulse = math.clamp(speedBeforeHalt / MAX_SPEED_MPH, -1, 1)
+        rockPitchVel = rockPitchVel - impulse * 0.42
+    end
+    setCruiseControl(false, 0)
+    currentForwardSpeed = 0
+    currentYawRate = 0
+    stateRef.currentSpeed = 0
+    stateRef.forward = false
+    stateRef.reverse = false
+    stateRef.brake = false
+end
+
+local isDropped = false
+local isSpikeLowered = false
+local isAirbagAnimating = false
+local isSpikeAnimating = false
+local airbagCooldownActive = false
+local airbagCooldownToken = 0
+
+local function isDriveBlocked()
+    if isDropped or isSpikeLowered then
+        return true
+    end
+    if isAirbagAnimating or isSpikeAnimating then
+        return true
+    end
+    if airbagCooldownActive then
+        return true
+    end
+    if spikeProgress > 0.001 or math.abs(bodyOffset) > 0.001 then
+        return true
+    end
+    return false
+end
+
+local function toggleCruiseControl()
+    if cruiseControlActive then
+        setCruiseControl(false, 0)
+    else
+        if isDriverSeated and engineRunning and not isDriveBlocked() and math.abs(currentForwardSpeed) >= 1 then
+            setCruiseControl(true, currentForwardSpeed)
+        end
+    end
+end
+
+local function getPropellerRotationCFrame(angle)
+    if propellerSpinAxis == "X" then
+        return CFrame.Angles(angle, 0, 0)
+    elseif propellerSpinAxis == "Y" then
+        return CFrame.Angles(0, angle, 0)
+    end
+    return CFrame.Angles(0, 0, angle)
+end
+
+local function updateAllCFrames()
+    local totalVerticalOffset = bodyOffset + bounceOffsetY
+    local totalPitch = bodyPitch + rockPitch
+    local totalRoll = bodyRoll + rockRoll
+    local suspensionCFrame = currentVehicleCFrame * CFrame.new(0, totalVerticalOffset, 0) * CFrame.Angles(totalPitch, 0, totalRoll)
+    for _, part in ipairs(bodyParts) do
+        if part and part.Parent and bodyRelCFrames[part] then
+            local baseCFrame = suspensionCFrame * bodyRelCFrames[part]
+            if part == propellerPart then
+                part.CFrame = baseCFrame * getPropellerRotationCFrame(propellerAngle)
+            elseif spikeRelCFrames[part] then
+                local dist = spikeTargetOffsets[part] * spikeProgress
+                part.CFrame = baseCFrame * CFrame.new(dist, 0, 0)
+            else
+                part.CFrame = baseCFrame
+            end
+        end
+    end
+    for _, part in ipairs(spikeParts) do
+        if part and part.Parent and spikeRelCFrames[part] and not bodyRelCFrames[part] then
+            local dist = spikeTargetOffsets[part] * spikeProgress
+            part.CFrame = (suspensionCFrame * spikeRelCFrames[part]) * CFrame.new(dist, 0, 0)
+        end
+    end
+    for _, asm in ipairs(wheelAssemblies) do
+        local steerRot = asm.isFrontSteer and CFrame.Angles(0, currentSteerAngle, 0) or CFrame.identity
+        local rollRot = CFrame.Angles(-wheelSpinAngle, 0, 0)
+        local wheelHubLocal = asm.centerLocal + Vector3.new(0, asm.currentTravelY, 0)
+        local wheelHubWorld = currentVehicleCFrame * CFrame.new(wheelHubLocal) * steerRot * rollRot
+        for _, wp in ipairs(asm.parts) do
+            if wp and wp.Parent and asm.partOffsets[wp] then
+                wp.CFrame = wheelHubWorld * asm.partOffsets[wp]
+            end
+        end
+    end
+end
+
+updateAllCFrames()
+
+local bodyOffsetValue = Instance.new("NumberValue")
+bodyOffsetValue.Value = 0
+bodyOffsetValue.Changed:Connect(function(val)
+    bodyOffset = val
+    updateAllCFrames()
+end)
+
+local spikeProgressValue = Instance.new("NumberValue")
+spikeProgressValue.Value = 0
+spikeProgressValue.Changed:Connect(function(val)
+    spikeProgress = val
+    updateAllCFrames()
+end)
+
+local autoDeploySequenceToken = 0
+local bodyActionToken = 0
+local currentBodyTween = nil
+local bodyTweenCompleteConn = nil
+local airbagIconBtn = nil
+local deployMainBtn = nil
+
+local function updateDeployVisuals()
+    local anyDeployed = isDropped or isSpikeLowered
+    if deployMainBtn and deployMainBtn.Parent then
+        deployMainBtn.Text = anyDeployed and "UNDEPLOY" or "DEPLOY"
+        deployMainBtn.BackgroundColor3 = anyDeployed and Color3.fromRGB(185, 85, 20) or Color3.fromRGB(36, 38, 44)
+    end
+    if airbagIconBtn and airbagIconBtn.Parent then
+        airbagIconBtn.BackgroundColor3 = isDropped and Color3.fromRGB(205, 110, 20) or Color3.fromRGB(32, 34, 40)
+    end
+end
+
+local function setBodyDropState(targetDropped, onFinished)
+    if isDropped == targetDropped then
+        if onFinished then onFinished() end
+        return
+    end
+    isDropped = targetDropped
+    isAirbagAnimating = true
+    airbagCooldownToken = airbagCooldownToken + 1
+    local cdToken = airbagCooldownToken
+
+    if isDropped then
+        airbagCooldownActive = false
+        haltVehicleImmediately()
+    else
+        airbagCooldownActive = true
+        haltVehicleImmediately()
+        task.delay(3.0, function()
+            if airbagCooldownToken == cdToken then
+                airbagCooldownActive = false
+            end
+        end)
+    end
+
+    updateDeployVisuals()
+    if currentBodyTween then
+        currentBodyTween:Cancel()
+    end
+    if bodyTweenCompleteConn then
+        bodyTweenCompleteConn:Disconnect()
+        bodyTweenCompleteConn = nil
+    end
+
+    bodyActionToken = bodyActionToken + 1
+    local token = bodyActionToken
+
+    task.spawn(function()
+        if not airSound.IsLoaded or airSound.TimeLength <= 0.15 then
+            local waitStart = tick()
+            while (not airSound.IsLoaded or airSound.TimeLength <= 0.15) and tick() - waitStart < 3.0 do
+                task.wait(0.05)
+            end
+        end
+        if bodyActionToken ~= token then return end
+
+        local soundLen = (airSound.IsLoaded and airSound.TimeLength > 0.15) and airSound.TimeLength or FALLBACK_DROP_DURATION
+        local duration = isDropped and soundLen or (soundLen * RAISE_MULTIPLIER)
+        local targetOffset = isDropped and -DROP_DEPTH or 0
+
+        airSound:Stop()
+        if isDropped then
+            airSound.PlaybackSpeed = 1
+            airSound.TimePosition = 0
+            airSound:Play()
+        end
+
+        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        currentBodyTween = TweenService:Create(bodyOffsetValue, tweenInfo, { Value = targetOffset })
+        bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
+            if playbackState == Enum.PlaybackState.Completed and bodyActionToken == token then
+                isAirbagAnimating = false
+                if not isDropped then
+                    bounceVelY = 1.45
+                    rockPitchVel = rockPitchVel + 0.08
+                end
+                if onFinished then
+                    onFinished()
+                end
+            end
+        end)
+        currentBodyTween:Play()
+    end)
+end
+
+local function toggleBodyDrop()
+    autoDeploySequenceToken = autoDeploySequenceToken + 1
+    setBodyDropState(not isDropped, nil)
+end
+
+local spikeActionToken = 0
+local currentSpikeTween = nil
+local spikeTweenCompleteConn = nil
+local spikeIconBtn = nil
+
+local function updateSpikesVisuals()
+    updateDeployVisuals()
+    if spikeIconBtn and spikeIconBtn.Parent then
+        spikeIconBtn.BackgroundColor3 = isSpikeLowered and Color3.fromRGB(205, 110, 20) or Color3.fromRGB(32, 34, 40)
+    end
+end
+
+local function setSpikesState(targetLowered, onFinished)
+    if isSpikeLowered == targetLowered then
+        if onFinished then onFinished() end
+        return
+    end
+    isSpikeLowered = targetLowered
+    isSpikeAnimating = true
+    haltVehicleImmediately()
+    updateSpikesVisuals()
+    if currentSpikeTween then
+        currentSpikeTween:Cancel()
+    end
+    if spikeTweenCompleteConn then
+        spikeTweenCompleteConn:Disconnect()
+        spikeTweenCompleteConn = nil
+    end
+
+    spikeDownSound:Stop()
+    spikeUpSound:Stop()
+
+    spikeActionToken = spikeActionToken + 1
+    local token = spikeActionToken
+    local activeSound = isSpikeLowered and spikeDownSound or spikeUpSound
+    local fallbackDur = isSpikeLowered and FALLBACK_SPIKE_DOWN_DURATION or FALLBACK_SPIKE_UP_DURATION
+    local targetProgress = isSpikeLowered and 1 or 0
+
+    task.spawn(function()
+        if not activeSound.IsLoaded or activeSound.TimeLength <= 0.15 then
+            local waitStart = tick()
+            while (not activeSound.IsLoaded or activeSound.TimeLength <= 0.15) and tick() - waitStart < 3.5 do
+                task.wait(0.05)
+            end
+        end
+        if spikeActionToken ~= token then return end
+
+        local duration = (activeSound.IsLoaded and activeSound.TimeLength > 0.15) and activeSound.TimeLength or fallbackDur
+
+        activeSound.PlaybackSpeed = 1
+        activeSound.TimePosition = 0
+        activeSound:Play()
+
+        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
+        currentSpikeTween = TweenService:Create(spikeProgressValue, tweenInfo, { Value = targetProgress })
+        spikeTweenCompleteConn = currentSpikeTween.Completed:Connect(function(playbackState)
+            if playbackState == Enum.PlaybackState.Completed and spikeActionToken == token then
+                isSpikeAnimating = false
+                if onFinished then
+                    onFinished()
+                end
+            end
+        end)
+        currentSpikeTween:Play()
+    end)
+end
+
+local function toggleSpikes()
+    autoDeploySequenceToken = autoDeploySequenceToken + 1
+    setSpikesState(not isSpikeLowered, nil)
+end
+
+local lightStage = 0
+local hazardLoopToken = 0
+local lightsIconBtn = nil
+
+local function updateLightsVisuals()
+    if lightsIconBtn and lightsIconBtn.Parent then
+        if lightStage == 0 then
+            lightsIconBtn.BackgroundColor3 = Color3.fromRGB(32, 34, 40)
+        elseif lightStage == 1 then
+            lightsIconBtn.BackgroundColor3 = Color3.fromRGB(215, 115, 20)
+        else
+            lightsIconBtn.BackgroundColor3 = Color3.fromRGB(190, 35, 35)
+        end
+    end
+end
+
+local function setRearHazardsState(visible)
+    for i, _ in ipairs(rearHazardParts) do
+        if rearHazardSpotLights[i] and rearHazardSpotLights[i].Parent then
+            rearHazardSpotLights[i].Enabled = visible
+        end
+        if rearHazardPointLights[i] and rearHazardPointLights[i].Parent then
+            rearHazardPointLights[i].Enabled = visible
+        end
+    end
+end
+
+local function setMainLightsState(enabled)
+    for _, part in ipairs(lightParts) do
+        if part and part.Parent then
+            if enabled then
+                part.Material = Enum.Material.Neon
+                part.Color = NEON_ORANGE
+            else
+                part.Material = Enum.Material.SmoothPlastic
+                part.Color = Color3.new(0, 0, 0)
+            end
+        end
+    end
+    for _, spot in ipairs(beamSpotLights) do
+        if spot and spot.Parent then
+            spot.Enabled = enabled
+        end
+    end
+end
+
+local function cycleLights()
+    lightStage = (lightStage + 1) % 3
+    updateLightsVisuals()
+    hazardLoopToken = hazardLoopToken + 1
+    local currentToken = hazardLoopToken
+
+    if lightStage == 0 then
+        setMainLightsState(false)
+        setRearHazardsState(false)
+    elseif lightStage == 1 then
+        setMainLightsState(true)
+        setRearHazardsState(false)
+    elseif lightStage == 2 then
+        setMainLightsState(true)
+        task.spawn(function()
+            local flashOn = true
+            while hazardLoopToken == currentToken and lightStage == 2 do
+                setRearHazardsState(flashOn)
+                flashOn = not flashOn
+                task.wait(0.45)
+            end
+            if hazardLoopToken == currentToken then
+                setRearHazardsState(false)
+            end
+        end)
+    end
+end
+
+local cabinLightOn = false
+local cabinIconBtn = nil
+
+local function updateCabinVisuals()
+    if cabinIconBtn and cabinIconBtn.Parent then
+        cabinIconBtn.BackgroundColor3 = cabinLightOn and Color3.fromRGB(215, 115, 20) or Color3.fromRGB(32, 34, 40)
+    end
+end
+
+local function toggleCabinLight()
+    cabinLightOn = not cabinLightOn
+    updateCabinVisuals()
+    if cabinPointLight and cabinPointLight.Parent then
+        cabinPointLight.Enabled = cabinLightOn
+    end
+end
+
+local backpack = player:WaitForChild("Backpack")
+local toolNamesToRemove = {
+    ["Body Drop"] = true,
+    ["Spike Middle"] = true,
+    ["Lights"] = true,
+    ["Cabin Light"] = true
+}
+
+for _, container in ipairs({ backpack, character }) do
+    for _, item in ipairs(container:GetChildren()) do
+        if item:IsA("Tool") and toolNamesToRemove[item.Name] then
+            item:Destroy()
+        end
+    end
+end
+
+local pGui = player:WaitForChild("PlayerGui")
+local guiParent = (type(gethui) == "function" and gethui()) or (pcall(function() return CoreGui.Name end) and CoreGui) or pGui
+
+for _, container in ipairs({ guiParent, pGui, CoreGui }) do
+    if container then
+        pcall(function()
+            for _, child in ipairs(container:GetChildren()) do
+                if child:IsA("ScreenGui") and (child.Name:find("Dominator") or child.Name == "TwistedInterceptorHUD" or child.Name == "BodyDropTunerGui" or child.Name == "SpikeTunerGui") then
+                    child:Destroy()
+                end
+            end
+        end)
+    end
+end
+
+driveScreenGui = Instance.new("ScreenGui")
+driveScreenGui.Name = "TwistedInterceptorHUD"
+driveScreenGui.ResetOnSpawn = false
+driveScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+driveScreenGui.Enabled = false
+driveScreenGui.Parent = guiParent
+
+mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(1, 0, 1, 0)
+mainFrame.BackgroundTransparency = 1
+mainFrame.Parent = driveScreenGui
+
+hideBtn = Instance.new("TextButton")
+hideBtn.Name = "HideGuiBtn"
+hideBtn.Size = UDim2.new(0, 110, 0, 36)
+hideBtn.Position = UDim2.new(1, -125, 0, 15)
+hideBtn.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
+hideBtn.BackgroundTransparency = 0.1
+hideBtn.BorderSizePixel = 0
+hideBtn.Text = "Hide GUI"
+hideBtn.TextColor3 = Color3.fromRGB(240, 242, 248)
+hideBtn.TextSize = 14
+hideBtn.Font = Enum.Font.GothamBold
+hideBtn.Parent = driveScreenGui
+
+local hideCorner = Instance.new("UICorner")
+hideCorner.CornerRadius = UDim.new(0, 8)
+hideCorner.Parent = hideBtn
+
+local hideStroke = Instance.new("UIStroke")
+hideStroke.Color = Color3.fromRGB(52, 56, 66)
+hideStroke.Thickness = 1.5
+hideStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+hideStroke.Parent = hideBtn
+
+hideBtn.MouseButton1Click:Connect(function()
+    setAllGuiHidden(not isGuiHidden)
+end)
+
+local dashPanel = Instance.new("Frame")
+dashPanel.Name = "TwistedDashPanel"
+dashPanel.Size = UDim2.new(0, 276, 0, 118)
+dashPanel.Position = UDim2.new(0.5, -158, 1, -126)
+dashPanel.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
+dashPanel.BackgroundTransparency = 0.1
+dashPanel.BorderSizePixel = 0
+dashPanel.Parent = mainFrame
+
+local dashCorner = Instance.new("UICorner")
+dashCorner.CornerRadius = UDim.new(0, 10)
+dashCorner.Parent = dashPanel
+
+local dashStroke = Instance.new("UIStroke")
+dashStroke.Color = Color3.fromRGB(52, 56, 66)
+dashStroke.Thickness = 1.5
+dashStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+dashStroke.Parent = dashPanel
+
+local mesonetLabel = Instance.new("TextLabel")
+mesonetLabel.Name = "MesonetLabel"
+mesonetLabel.Size = UDim2.new(0, 110, 0, 20)
+mesonetLabel.Position = UDim2.new(0, 10, 0, 6)
+mesonetLabel.BackgroundTransparency = 1
+mesonetLabel.Text = "MESONET"
+mesonetLabel.TextXAlignment = Enum.TextXAlignment.Left
+mesonetLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
+mesonetLabel.TextSize = 12
+mesonetLabel.Font = Enum.Font.GothamBold
+mesonetLabel.Parent = dashPanel
+
+local windLabel = Instance.new("TextLabel")
+windLabel.Name = "WindLabel"
+windLabel.Size = UDim2.new(0, 62, 0, 20)
+windLabel.Position = UDim2.new(0, 134, 0, 6)
+windLabel.BackgroundTransparency = 1
+windLabel.Text = "18mph"
+windLabel.TextXAlignment = Enum.TextXAlignment.Right
+windLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
+windLabel.TextSize = 12
+windLabel.Font = Enum.Font.GothamBold
+windLabel.Parent = dashPanel
+
+deployMainBtn = Instance.new("TextButton")
+deployMainBtn.Name = "DeployBtn"
+deployMainBtn.Size = UDim2.new(0, 64, 0, 20)
+deployMainBtn.Position = UDim2.new(1, -72, 0, 6)
+deployMainBtn.BackgroundColor3 = Color3.fromRGB(36, 38, 44)
+deployMainBtn.BorderSizePixel = 0
+deployMainBtn.Text = "DEPLOY"
+deployMainBtn.TextColor3 = Color3.fromRGB(240, 242, 248)
+deployMainBtn.TextSize = 10
+deployMainBtn.Font = Enum.Font.GothamBlack
+deployMainBtn.Parent = dashPanel
+
+local deployCorner = Instance.new("UICorner")
+deployCorner.CornerRadius = UDim.new(0, 5)
+deployCorner.Parent = deployMainBtn
+
+deployMainBtn.MouseButton1Click:Connect(function()
+    autoDeploySequenceToken = autoDeploySequenceToken + 1
+    local seqToken = autoDeploySequenceToken
+    local shouldDeploy = not (isDropped or isSpikeLowered)
+
+    if shouldDeploy then
+        haltVehicleImmediately()
+        if not isDropped then
+            setBodyDropState(true, function()
+                if autoDeploySequenceToken == seqToken and isDropped and not isSpikeLowered then
+                    setSpikesState(true, nil)
+                end
+            end)
+        else
+            setSpikesState(true, nil)
+        end
+    else
+        if isSpikeLowered then
+            setSpikesState(false, function()
+                if autoDeploySequenceToken == seqToken and not isSpikeLowered and isDropped then
+                    setBodyDropState(false, nil)
+                end
+            end)
+        else
+            setBodyDropState(false, nil)
+        end
+    end
+end)
+
+local function createDashIconBtn(name, labelText, xPos, callback, bgColor)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(0, 28, 0, 22)
+    btn.Position = UDim2.new(0, xPos, 0, 32)
+    btn.BackgroundColor3 = bgColor or Color3.fromRGB(32, 34, 40)
+    btn.BorderSizePixel = 0
+    btn.Text = labelText
+    btn.TextColor3 = Color3.fromRGB(245, 245, 250)
+    btn.TextSize = 10
+    btn.Font = Enum.Font.GothamBold
+    btn.Parent = dashPanel
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 5)
+    c.Parent = btn
+
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+airbagIconBtn = createDashIconBtn("AirbagIconBtn", "AIR", 10, toggleBodyDrop)
+spikeIconBtn = createDashIconBtn("SpikeIconBtn", "SPK", 42, toggleSpikes)
+lightsIconBtn = createDashIconBtn("LightsIconBtn", "LGT", 74, cycleLights)
+cabinIconBtn = createDashIconBtn("CabinIconBtn", "CAB", 106, toggleCabinLight)
+cruiseIconBtn = createDashIconBtn("CruiseIconBtn", "CRS", 138, toggleCruiseControl)
+engineIconBtn = createDashIconBtn("EngineIconBtn", "ENG", 170, toggleEngineState, Color3.fromRGB(165, 38, 38))
+createDashIconBtn("EjectIconBtn", "EXIT", 232, function()
+    if activeSeatedSeat then
+        exitCustomSeat(activeSeatedSeat)
+    end
+end, Color3.fromRGB(165, 38, 38))
+
+local fuelBarBg = Instance.new("Frame")
+fuelBarBg.Name = "FuelBarBg"
+fuelBarBg.Size = UDim2.new(0, 186, 0, 20)
+fuelBarBg.Position = UDim2.new(0, 10, 0, 62)
+fuelBarBg.BackgroundColor3 = Color3.fromRGB(34, 36, 42)
+fuelBarBg.BorderSizePixel = 0
+fuelBarBg.Parent = dashPanel
+
+local fuelBgCorner = Instance.new("UICorner")
+fuelBgCorner.CornerRadius = UDim.new(0, 6)
+fuelBgCorner.Parent = fuelBarBg
+
+local fuelBarFill = Instance.new("Frame")
+fuelBarFill.Name = "FuelBarFill"
+fuelBarFill.Size = UDim2.new(0.98, 0, 1, 0)
+fuelBarFill.BackgroundColor3 = Color3.fromRGB(224, 106, 78)
+fuelBarFill.BorderSizePixel = 0
+fuelBarFill.Parent = fuelBarBg
+
+local fuelFillCorner = Instance.new("UICorner")
+fuelFillCorner.CornerRadius = UDim.new(0, 6)
+fuelFillCorner.Parent = fuelBarFill
+
+local fuelPctLabel = Instance.new("TextLabel")
+fuelPctLabel.Name = "FuelPctLabel"
+fuelPctLabel.Size = UDim2.new(0, 68, 0, 20)
+fuelPctLabel.Position = UDim2.new(1, -74, 0, 62)
+fuelPctLabel.BackgroundTransparency = 1
+fuelPctLabel.Text = "098%"
+fuelPctLabel.TextXAlignment = Enum.TextXAlignment.Right
+fuelPctLabel.TextColor3 = Color3.fromRGB(240, 242, 248)
+fuelPctLabel.TextSize = 14
+fuelPctLabel.Font = Enum.Font.GothamBlack
+fuelPctLabel.Parent = dashPanel
+
+local speedBarBg = Instance.new("Frame")
+speedBarBg.Name = "SpeedBarBg"
+speedBarBg.Size = UDim2.new(0, 186, 0, 20)
+speedBarBg.Position = UDim2.new(0, 10, 0, 88)
+speedBarBg.BackgroundColor3 = Color3.fromRGB(34, 36, 42)
+speedBarBg.BorderSizePixel = 0
+speedBarBg.Parent = dashPanel
+
+local speedBgCorner = Instance.new("UICorner")
+speedBgCorner.CornerRadius = UDim.new(0, 6)
+speedBgCorner.Parent = speedBarBg
+
+local speedBarFill = Instance.new("Frame")
+speedBarFill.Name = "SpeedBarFill"
+speedBarFill.Size = UDim2.new(0, 0, 1, 0)
+speedBarFill.BackgroundColor3 = Color3.fromRGB(66, 152, 224)
+speedBarFill.BorderSizePixel = 0
+speedBarFill.Parent = speedBarBg
+
+local speedFillCorner = Instance.new("UICorner")
+speedFillCorner.CornerRadius = UDim.new(0, 6)
+speedFillCorner.Parent = speedBarFill
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Name = "SpeedLabel"
+speedLabel.Size = UDim2.new(0, 68, 0, 20)
+speedLabel.Position = UDim2.new(1, -74, 0, 88)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = "000mph"
+speedLabel.TextXAlignment = Enum.TextXAlignment.Right
+speedLabel.TextColor3 = Color3.fromRGB(240, 242, 248)
+speedLabel.TextSize = 14
+speedLabel.Font = Enum.Font.GothamBlack
+speedLabel.Parent = dashPanel
+
+local function createSteerPad(name, text, xOffset, stateKey)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(0, 62, 0, 62)
+    btn.Position = UDim2.new(0, xOffset, 1, -84)
+    btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
+    btn.BackgroundTransparency = 0.12
+    btn.BorderSizePixel = 0
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextSize = 28
+    btn.Font = Enum.Font.GothamBold
+    btn.AutoButtonColor = false
+    btn.Parent = mainFrame
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 14)
+    corner.Parent = btn
+
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stateRef[stateKey] = true
+            btn.BackgroundColor3 = Color3.fromRGB(45, 50, 60)
+        end
+    end)
+
+    btn.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stateRef[stateKey] = false
+            btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
+        end
+    end)
+
+    return btn
+end
+
+createSteerPad("SteerLeftPad", "<", 62, "left")
+createSteerPad("SteerRightPad", ">", 132, "right")
+
+local function createPedalPad(name, size, pos, stripeCount, stateKey)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = size
+    btn.Position = pos
+    btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
+    btn.BackgroundTransparency = 0.12
+    btn.BorderSizePixel = 0
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.Parent = mainFrame
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = btn
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(48, 52, 60)
+    stroke.Thickness = 1.5
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = btn
+
+    local padW = size.X.Offset
+    local padH = size.Y.Offset
+    local stripeW = 4
+    local totalStripesW = stripeCount * stripeW
+    local gap = (padW - totalStripesW) / (stripeCount + 1)
+
+    for i = 1, stripeCount do
+        local stripe = Instance.new("Frame")
+        stripe.Name = "Stripe_" .. tostring(i)
+        stripe.Size = UDim2.new(0, stripeW, 0, padH - 22)
+        stripe.Position = UDim2.new(0, math.floor(gap * i + stripeW * (i - 1)), 0, 11)
+        stripe.BackgroundColor3 = Color3.fromRGB(228, 232, 240)
+        stripe.BorderSizePixel = 0
+        stripe.Parent = btn
+
+        local sc = Instance.new("UICorner")
+        sc.CornerRadius = UDim.new(0, 2)
+        sc.Parent = stripe
+    end
+
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stateRef[stateKey] = true
+            if cruiseControlActive and (stateKey == "forward" or stateKey == "reverse" or stateKey == "brake") then
+                setCruiseControl(false, 0)
+            end
+            btn.BackgroundColor3 = Color3.fromRGB(45, 50, 60)
+        end
+    end)
+
+    btn.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            stateRef[stateKey] = false
+            btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
+        end
+    end)
+
+    return btn
+end
+
+createPedalPad("BrakePedal", UDim2.new(0, 74, 0, 74), UDim2.new(1, -172, 1, -92), 6, "reverse")
+createPedalPad("GasPedal", UDim2.new(0, 70, 0, 134), UDim2.new(1, -90, 1, -152), 5, "forward")
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or not driveScreenGui.Enabled then return end
+    if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up then
+        stateRef.forward = true
+        if cruiseControlActive then
+            setCruiseControl(false, 0)
+        end
+    elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down then
+        stateRef.reverse = true
+        if cruiseControlActive then
+            setCruiseControl(false, 0)
+        end
+    elseif input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+        stateRef.left = true
+    elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+        stateRef.right = true
+    elseif input.KeyCode == Enum.KeyCode.Space then
+        stateRef.brake = true
+        if cruiseControlActive then
+            setCruiseControl(false, 0)
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up then
+        stateRef.forward = false
+    elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down then
+        stateRef.reverse = false
+    elseif input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
+        stateRef.left = false
+    elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
+        stateRef.right = false
+    elseif input.KeyCode == Enum.KeyCode.Space then
+        stateRef.brake = false
+    end
+end)
+
+local currentSpinSpeed = math.rad(140)
+local targetSpinSpeed = math.rad(180)
+local nextGustTime = tick() + 1.5
+local displayedWindMph = 18
+
+local wheelbase = math.max(spanZ * 0.58, 10.5)
+local maxSteerRad = math.rad(34)
+local smoothedPitch = 0
+local smoothedRoll = 0
+local wasMovingSign = 0
+local slipAngle = 0
+
+RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value - 1, function(dt)
+    if not model or not model.Parent then
+        if descAddedConn then
+            descAddedConn:Disconnect()
+        end
         if isGuiHidden then
             setAllGuiHidden(false)
         end
-        setDriveGuiVisible(false)
-        setCabinMuffleState(isCameraInFirstPerson())
-        stopEngineAudio()
-
-        if activePlayerWeld and activePlayerWeld.Parent then
-            activePlayerWeld:Destroy()
-        end
-        activePlayerWeld = nil
-
-        if activeJumpConnection then
-            activeJumpConnection:Disconnect()
-        end
-        activeJumpConnection = nil
-
-        seatCooldowns[exitingSeat] = tick() + 1.2
-
-        local curChar = player.Character
-        local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
-        local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
-
-        if curRoot and exitingSeat and exitingSeat.Parent then
-            curRoot.CFrame = exitingSeat.CFrame * CFrame.new(-6, 2, 0)
-        end
-
-        if curHum then
-            curHum.Sit = false
-        end
-    end
-
-    local function enterCustomSeat(seatPart, isDriver)
-        if activeSeatedSeat or not seatPart or not seatPart.Parent then return end
-        if seatCooldowns[seatPart] and tick() < seatCooldowns[seatPart] then return end
-
-        local curChar = player.Character
-        local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
-        local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
-
-        if curRoot and curHum and curHum.Health > 0 then
-            activeSeatedSeat = seatPart
-            isDriverSeated = isDriver
-            setCruiseControl(false, 0)
-            setDriveGuiVisible(isDriver)
-            setCabinMuffleState(isCameraInFirstPerson())
-
-            if isDriver then
-                engineRunning = true
-                updateEngineVisuals()
-                startEngineAudio()
-            end
-
-            curRoot.CFrame = seatPart.CFrame * CFrame.new(0, 1.5, 0)
-            curHum.Sit = true
-
-            activePlayerWeld = Instance.new("WeldConstraint")
-            activePlayerWeld.Name = "ForcedLocalSeatLock"
-            activePlayerWeld.Part0 = seatPart
-            activePlayerWeld.Part1 = curRoot
-            activePlayerWeld.Parent = curRoot
-
-            activeJumpConnection = curHum:GetPropertyChangedSignal("Jump"):Connect(function()
-                if curHum.Jump then
-                    exitCustomSeat(seatPart)
-                end
-            end)
-        end
-    end
-
-    local function bindIsolatedSeat(seatObj)
-        local seatPart = nil
-        if seatObj:IsA("BasePart") then
-            seatPart = seatObj
-        else
-            seatPart = seatObj:FindFirstChildWhichIsA("BasePart", true)
-        end
-        if not seatPart then return end
-
-        local lowerObj = string.lower(seatObj.Name)
-        local lowerPart = string.lower(seatPart.Name)
-        local isDriver = (lowerObj == "driveseat" or lowerObj == "driverseat" or lowerPart == "driveseat" or lowerPart == "driverseat")
-
-        if seatPart:IsA("Seat") or seatPart:IsA("VehicleSeat") then
-            seatPart.Disabled = true
-        end
-
-        local seatScript = Instance.new("LocalScript")
-        seatScript.Name = "IsolatedSeatingSystem"
-        seatScript.Parent = seatObj
-
-        seatPart.Touched:Connect(function(hit)
-            local curChar = player.Character
-            if curChar and hit and hit:IsDescendantOf(curChar) then
-                enterCustomSeat(seatPart, isDriver)
-            end
+        setCabinMuffleState(false)
+        pcall(function()
+            RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
         end)
+        return
     end
 
-    for _, obj in ipairs(model:GetDescendants()) do
-        if obj.Name == "Seat" or obj.Name == "DriveSeat" or obj.Name == "DriverSeat" then
-            bindIsolatedSeat(obj)
+    local clampedDt = math.min(dt, 0.05)
+    local inFirstPerson = isCameraInFirstPerson()
+    setCabinMuffleState(inFirstPerson)
+
+    if inFirstPerson then
+        local now = tick()
+        if now - lastFullSoundScan >= 0.2 then
+            lastFullSoundScan = now
+            scanAndMuffleAllSounds()
         end
     end
 
-    local soundParent = (model:IsA("Model") and model.PrimaryPart) or (model:IsA("BasePart") and model) or model:FindFirstChildWhichIsA("BasePart", true) or workspace
-
-    local airSound = Instance.new("Sound")
-    airSound.Name = "AirbagSound"
-    airSound.SoundId = "rbxassetid://" .. tostring(SOUND_ID)
-    airSound.Volume = 1
-    airSound:SetAttribute("MSFSR_VehicleAudio", true)
-    airSound.Parent = soundParent
-
-    local spikeDownSound = Instance.new("Sound")
-    spikeDownSound.Name = "SpikeDownSound"
-    spikeDownSound.SoundId = "rbxassetid://" .. tostring(SPIKE_DOWN_SOUND_ID)
-    spikeDownSound.Volume = 1
-    spikeDownSound:SetAttribute("MSFSR_VehicleAudio", true)
-    spikeDownSound.Parent = soundParent
-
-    local spikeUpSound = Instance.new("Sound")
-    spikeUpSound.Name = "SpikeUpSound"
-    spikeUpSound.SoundId = "rbxassetid://" .. tostring(SPIKE_UP_SOUND_ID)
-    spikeUpSound.Volume = 1
-    spikeUpSound:SetAttribute("MSFSR_VehicleAudio", true)
-    spikeUpSound.Parent = soundParent
-
-    engineStartupSound = Instance.new("Sound")
-    engineStartupSound.Name = "EngineStartupSound"
-    engineStartupSound.SoundId = "rbxassetid://" .. tostring(ENGINE_STARTUP_SOUND_ID)
-    engineStartupSound.Volume = 1.6
-    engineStartupSound.Looped = false
-    engineStartupSound:SetAttribute("MSFSR_VehicleAudio", true)
-    engineStartupSound.Parent = soundParent
-
-    engineIdleSound = Instance.new("Sound")
-    engineIdleSound.Name = "EngineIdleSound"
-    engineIdleSound.SoundId = "rbxassetid://" .. tostring(ENGINE_IDLE_SOUND_ID)
-    engineIdleSound.Volume = 2.6
-    engineIdleSound.Looped = true
-    engineIdleSound:SetAttribute("MSFSR_VehicleAudio", true)
-    engineIdleSound.Parent = soundParent
-
-    task.spawn(function()
-        local startTime = tick()
-        while (not airSound.IsLoaded or not spikeDownSound.IsLoaded or not spikeUpSound.IsLoaded or not engineStartupSound.IsLoaded or not engineIdleSound.IsLoaded) and tick() - startTime < 5 do
-            task.wait(0.05)
+    if propellerPart and propellerPart.Parent then
+        local now = tick()
+        if now >= nextGustTime then
+            local roll = math.random()
+            if roll < 0.15 then
+                targetSpinSpeed = math.rad(math.random(15, 65))
+            elseif roll < 0.75 then
+                targetSpinSpeed = math.rad(math.random(140, 340))
+            else
+                targetSpinSpeed = math.rad(math.random(420, 720))
+            end
+            nextGustTime = now + (math.random(8, 32) / 10)
         end
-    end)
+        local lerpAlpha = 1 - math.exp(-2.2 * clampedDt)
+        currentSpinSpeed = currentSpinSpeed + (targetSpinSpeed - currentSpinSpeed) * lerpAlpha
+        propellerAngle = (propellerAngle + currentSpinSpeed * clampedDt) % (math.pi * 2)
+        displayedWindMph = math.floor(math.deg(currentSpinSpeed) * 0.085 + 0.5)
+    end
 
-    local bodyOffset = 0
-    local bounceOffsetY = 0
-    local bounceVelY = 0
-    local rockPitch = 0
-    local rockPitchVel = 0
-    local rockRoll = 0
-    local rockRollVel = 0
+    local prevSpeed = currentForwardSpeed
+    local blockedDrive = isDriveBlocked()
+    local canDrive = isDriverSeated and not blockedDrive
 
-    local spikeProgress = 0
-    local propellerAngle = 0
-    local wheelSpinAngle = 0
-    local currentSteerAngle = 0
-    local bodyPitch = 0
-    local bodyRoll = 0
-    local currentForwardSpeed = 0
-    local currentYawRate = 0
-
-    local stateRef = {
-        forward = false,
-        reverse = false,
-        left = false,
-        right = false,
-        brake = false,
-        currentSpeed = 0
-    }
-    _G.D1DriveStateRef = stateRef
-
-    local function haltVehicleImmediately()
-        local speedBeforeHalt = currentForwardSpeed
-        if math.abs(speedBeforeHalt) > 2.5 then
-            local impulse = math.clamp(speedBeforeHalt / MAX_SPEED_MPH, -1, 1)
-            rockPitchVel = rockPitchVel - impulse * 0.42
-        end
-        setCruiseControl(false, 0)
+    if blockedDrive then
         currentForwardSpeed = 0
         currentYawRate = 0
-        stateRef.currentSpeed = 0
-        stateRef.forward = false
-        stateRef.reverse = false
-        stateRef.brake = false
-    end
-
-    local isDropped = false
-    local isSpikeLowered = false
-    local isAirbagAnimating = false
-    local isSpikeAnimating = false
-    local airbagCooldownActive = false
-    local airbagCooldownToken = 0
-
-    local function isDriveBlocked()
-        if isDropped or isSpikeLowered then
-            return true
-        end
-        if isAirbagAnimating or isSpikeAnimating then
-            return true
-        end
-        if airbagCooldownActive then
-            return true
-        end
-        if spikeProgress > 0.001 or math.abs(bodyOffset) > 0.001 then
-            return true
-        end
-        return false
-    end
-
-    local function toggleCruiseControl()
-        if cruiseControlActive then
-            setCruiseControl(false, 0)
-        else
-            if isDriverSeated and engineRunning and not isDriveBlocked() and math.abs(currentForwardSpeed) >= 1 then
-                setCruiseControl(true, currentForwardSpeed)
+    elseif canDrive then
+        if stateRef.brake then
+            local brakeDecel = 62
+            if currentForwardSpeed > 0 then
+                currentForwardSpeed = math.max(0, currentForwardSpeed - brakeDecel * clampedDt)
+            elseif currentForwardSpeed < 0 then
+                currentForwardSpeed = math.min(0, currentForwardSpeed + brakeDecel * clampedDt)
             end
-        end
-    end
-
-    local function getPropellerRotationCFrame(angle)
-        if propellerSpinAxis == "X" then
-            return CFrame.Angles(angle, 0, 0)
-        elseif propellerSpinAxis == "Y" then
-            return CFrame.Angles(0, angle, 0)
-        end
-        return CFrame.Angles(0, 0, angle)
-    end
-
-    local function updateAllCFrames()
-        local totalVerticalOffset = bodyOffset + bounceOffsetY
-        local totalPitch = bodyPitch + rockPitch
-        local totalRoll = bodyRoll + rockRoll
-        local suspensionCFrame = currentVehicleCFrame * CFrame.new(0, totalVerticalOffset, 0) * CFrame.Angles(totalPitch, 0, totalRoll)
-        for _, part in ipairs(bodyParts) do
-            if part and part.Parent and bodyRelCFrames[part] then
-                local baseCFrame = suspensionCFrame * bodyRelCFrames[part]
-                if part == propellerPart then
-                    part.CFrame = baseCFrame * getPropellerRotationCFrame(propellerAngle)
-                elseif spikeRelCFrames[part] then
-                    local dist = spikeTargetOffsets[part] * spikeProgress
-                    part.CFrame = baseCFrame * CFrame.new(dist, 0, 0)
-                else
-                    part.CFrame = baseCFrame
-                end
-            end
-        end
-        for _, part in ipairs(spikeParts) do
-            if part and part.Parent and spikeRelCFrames[part] and not bodyRelCFrames[part] then
-                local dist = spikeTargetOffsets[part] * spikeProgress
-                part.CFrame = (suspensionCFrame * spikeRelCFrames[part]) * CFrame.new(dist, 0, 0)
-            end
-        end
-        for _, asm in ipairs(wheelAssemblies) do
-            local steerRot = asm.isFrontSteer and CFrame.Angles(0, currentSteerAngle, 0) or CFrame.identity
-            local rollRot = CFrame.Angles(-wheelSpinAngle, 0, 0)
-            local wheelHubLocal = asm.centerLocal + Vector3.new(0, asm.currentTravelY, 0)
-            local wheelHubWorld = currentVehicleCFrame * CFrame.new(wheelHubLocal) * steerRot * rollRot
-            for _, wp in ipairs(asm.parts) do
-                if wp and wp.Parent and asm.partOffsets[wp] then
-                    wp.CFrame = wheelHubWorld * asm.partOffsets[wp]
-                end
-            end
-        end
-    end
-
-    updateAllCFrames()
-
-    local bodyOffsetValue = Instance.new("NumberValue")
-    bodyOffsetValue.Value = 0
-    bodyOffsetValue.Changed:Connect(function(val)
-        bodyOffset = val
-        updateAllCFrames()
-    end)
-
-    local spikeProgressValue = Instance.new("NumberValue")
-    spikeProgressValue.Value = 0
-    spikeProgressValue.Changed:Connect(function(val)
-        spikeProgress = val
-        updateAllCFrames()
-    end)
-
-    local autoDeploySequenceToken = 0
-    local bodyActionToken = 0
-    local currentBodyTween = nil
-    local bodyTweenCompleteConn = nil
-    local airbagIconBtn = nil
-    local deployMainBtn = nil
-
-    local function updateDeployVisuals()
-        local anyDeployed = isDropped or isSpikeLowered
-        if deployMainBtn and deployMainBtn.Parent then
-            deployMainBtn.Text = anyDeployed and "UNDEPLOY" or "DEPLOY"
-            deployMainBtn.BackgroundColor3 = anyDeployed and Color3.fromRGB(185, 85, 20) or Color3.fromRGB(36, 38, 44)
-        end
-        if airbagIconBtn and airbagIconBtn.Parent then
-            airbagIconBtn.BackgroundColor3 = isDropped and Color3.fromRGB(205, 110, 20) or Color3.fromRGB(32, 34, 40)
-        end
-    end
-
-    local function setBodyDropState(targetDropped, onFinished)
-        if isDropped == targetDropped then
-            if onFinished then onFinished() end
-            return
-        end
-        isDropped = targetDropped
-        isAirbagAnimating = true
-        airbagCooldownToken = airbagCooldownToken + 1
-        local cdToken = airbagCooldownToken
-
-        if isDropped then
-            airbagCooldownActive = false
-            haltVehicleImmediately()
-        else
-            airbagCooldownActive = true
-            haltVehicleImmediately()
-            task.delay(3.0, function()
-                if airbagCooldownToken == cdToken then
-                    airbagCooldownActive = false
-                end
-            end)
-        end
-
-        updateDeployVisuals()
-        if currentBodyTween then
-            currentBodyTween:Cancel()
-        end
-        if bodyTweenCompleteConn then
-            bodyTweenCompleteConn:Disconnect()
-            bodyTweenCompleteConn = nil
-        end
-
-        bodyActionToken = bodyActionToken + 1
-        local token = bodyActionToken
-
-        task.spawn(function()
-            if not airSound.IsLoaded or airSound.TimeLength <= 0.15 then
-                local waitStart = tick()
-                while (not airSound.IsLoaded or airSound.TimeLength <= 0.15) and tick() - waitStart < 3.0 do
-                    task.wait(0.05)
-                end
-            end
-            if bodyActionToken ~= token then return end
-
-            local soundLen = (airSound.IsLoaded and airSound.TimeLength > 0.15) and airSound.TimeLength or FALLBACK_DROP_DURATION
-            local duration = isDropped and soundLen or (soundLen * RAISE_MULTIPLIER)
-            local targetOffset = isDropped and -DROP_DEPTH or 0
-
-            airSound:Stop()
-            if isDropped then
-                airSound.PlaybackSpeed = 1
-                airSound.TimePosition = 0
-                airSound:Play()
-            end
-
-            local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-            currentBodyTween = TweenService:Create(bodyOffsetValue, tweenInfo, { Value = targetOffset })
-            bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
-                if playbackState == Enum.PlaybackState.Completed and bodyActionToken == token then
-                    isAirbagAnimating = false
-                    if not isDropped then
-                        bounceVelY = 1.45
-                        rockPitchVel = rockPitchVel + 0.08
-                    end
-                    if onFinished then
-                        onFinished()
-                    end
-                end
-            end)
-            currentBodyTween:Play()
-        end)
-    end
-
-    local function toggleBodyDrop()
-        autoDeploySequenceToken = autoDeploySequenceToken + 1
-        setBodyDropState(not isDropped, nil)
-    end
-
-    local spikeActionToken = 0
-    local currentSpikeTween = nil
-    local spikeTweenCompleteConn = nil
-    local spikeIconBtn = nil
-
-    local function updateSpikesVisuals()
-        updateDeployVisuals()
-        if spikeIconBtn and spikeIconBtn.Parent then
-            spikeIconBtn.BackgroundColor3 = isSpikeLowered and Color3.fromRGB(205, 110, 20) or Color3.fromRGB(32, 34, 40)
-        end
-    end
-
-    local function setSpikesState(targetLowered, onFinished)
-        if isSpikeLowered == targetLowered then
-            if onFinished then onFinished() end
-            return
-        end
-        isSpikeLowered = targetLowered
-        isSpikeAnimating = true
-        haltVehicleImmediately()
-        updateSpikesVisuals()
-        if currentSpikeTween then
-            currentSpikeTween:Cancel()
-        end
-        if spikeTweenCompleteConn then
-            spikeTweenCompleteConn:Disconnect()
-            spikeTweenCompleteConn = nil
-        end
-
-        spikeDownSound:Stop()
-        spikeUpSound:Stop()
-
-        spikeActionToken = spikeActionToken + 1
-        local token = spikeActionToken
-        local activeSound = isSpikeLowered and spikeDownSound or spikeUpSound
-        local fallbackDur = isSpikeLowered and FALLBACK_SPIKE_DOWN_DURATION or FALLBACK_SPIKE_UP_DURATION
-        local targetProgress = isSpikeLowered and 1 or 0
-
-        task.spawn(function()
-            if not activeSound.IsLoaded or activeSound.TimeLength <= 0.15 then
-                local waitStart = tick()
-                while (not activeSound.IsLoaded or activeSound.TimeLength <= 0.15) and tick() - waitStart < 3.5 do
-                    task.wait(0.05)
-                end
-            end
-            if spikeActionToken ~= token then return end
-
-            local duration = (activeSound.IsLoaded and activeSound.TimeLength > 0.15) and activeSound.TimeLength or fallbackDur
-
-            activeSound.PlaybackSpeed = 1
-            activeSound.TimePosition = 0
-            activeSound:Play()
-
-            local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
-            currentSpikeTween = TweenService:Create(spikeProgressValue, tweenInfo, { Value = targetProgress })
-            spikeTweenCompleteConn = currentSpikeTween.Completed:Connect(function(playbackState)
-                if playbackState == Enum.PlaybackState.Completed and spikeActionToken == token then
-                    isSpikeAnimating = false
-                    if onFinished then
-                        onFinished()
-                    end
-                end
-            end)
-            currentSpikeTween:Play()
-        end)
-    end
-
-    local function toggleSpikes()
-        autoDeploySequenceToken = autoDeploySequenceToken + 1
-        setSpikesState(not isSpikeLowered, nil)
-    end
-
-    local lightStage = 0
-    local hazardLoopToken = 0
-    local lightsIconBtn = nil
-
-    local function updateLightsVisuals()
-        if lightsIconBtn and lightsIconBtn.Parent then
-            if lightStage == 0 then
-                lightsIconBtn.BackgroundColor3 = Color3.fromRGB(32, 34, 40)
-            elseif lightStage == 1 then
-                lightsIconBtn.BackgroundColor3 = Color3.fromRGB(215, 115, 20)
+        elseif engineRunning and stateRef.forward then
+            if currentForwardSpeed < -1 then
+                currentForwardSpeed = math.min(0, currentForwardSpeed + 52 * clampedDt)
             else
-                lightsIconBtn.BackgroundColor3 = Color3.fromRGB(190, 35, 35)
+                local speedRatio = math.clamp(currentForwardSpeed / MAX_SPEED_MPH, 0, 1)
+                local torqueCurve = 26 * (1 - 0.74 * (speedRatio ^ 1.35)) + 3.2
+                currentForwardSpeed = math.min(MAX_SPEED_MPH, currentForwardSpeed + torqueCurve * clampedDt)
             end
-        end
-    end
-
-    local function setRearHazardsState(visible)
-        for i, _ in ipairs(rearHazardParts) do
-            if rearHazardSpotLights[i] and rearHazardSpotLights[i].Parent then
-                rearHazardSpotLights[i].Enabled = visible
-            end
-            if rearHazardPointLights[i] and rearHazardPointLights[i].Parent then
-                rearHazardPointLights[i].Enabled = visible
-            end
-        end
-    end
-
-    local function setMainLightsState(enabled)
-        for _, part in ipairs(lightParts) do
-            if part and part.Parent then
-                if enabled then
-                    part.Material = Enum.Material.Neon
-                    part.Color = NEON_ORANGE
-                else
-                    part.Material = Enum.Material.SmoothPlastic
-                    part.Color = Color3.new(0, 0, 0)
-                end
-            end
-        end
-        for _, spot in ipairs(beamSpotLights) do
-            if spot and spot.Parent then
-                spot.Enabled = enabled
-            end
-        end
-    end
-
-    local function cycleLights()
-        lightStage = (lightStage + 1) % 3
-        updateLightsVisuals()
-        hazardLoopToken = hazardLoopToken + 1
-        local currentToken = hazardLoopToken
-
-        if lightStage == 0 then
-            setMainLightsState(false)
-            setRearHazardsState(false)
-        elseif lightStage == 1 then
-            setMainLightsState(true)
-            setRearHazardsState(false)
-        elseif lightStage == 2 then
-            setMainLightsState(true)
-            task.spawn(function()
-                local flashOn = true
-                while hazardLoopToken == currentToken and lightStage == 2 do
-                    setRearHazardsState(flashOn)
-                    flashOn = not flashOn
-                    task.wait(0.45)
-                end
-                if hazardLoopToken == currentToken then
-                    setRearHazardsState(false)
-                end
-            end)
-        end
-    end
-
-    local cabinLightOn = false
-    local cabinIconBtn = nil
-
-    local function updateCabinVisuals()
-        if cabinIconBtn and cabinIconBtn.Parent then
-            cabinIconBtn.BackgroundColor3 = cabinLightOn and Color3.fromRGB(215, 115, 20) or Color3.fromRGB(32, 34, 40)
-        end
-    end
-
-    local function toggleCabinLight()
-        cabinLightOn = not cabinLightOn
-        updateCabinVisuals()
-        if cabinPointLight and cabinPointLight.Parent then
-            cabinPointLight.Enabled = cabinLightOn
-        end
-    end
-
-    local backpack = player:WaitForChild("Backpack")
-    local toolNamesToRemove = {
-        ["Body Drop"] = true,
-        ["Spike Middle"] = true,
-        ["Lights"] = true,
-        ["Cabin Light"] = true
-    }
-
-    for _, container in ipairs({ backpack, character }) do
-        for _, item in ipairs(container:GetChildren()) do
-            if item:IsA("Tool") and toolNamesToRemove[item.Name] then
-                item:Destroy()
-            end
-        end
-    end
-
-    local pGui = player:WaitForChild("PlayerGui")
-    local guiParent = (type(gethui) == "function" and gethui()) or (pcall(function() return CoreGui.Name end) and CoreGui) or pGui
-
-    for _, container in ipairs({ guiParent, pGui, CoreGui }) do
-        if container then
-            pcall(function()
-                for _, child in ipairs(container:GetChildren()) do
-                    if child:IsA("ScreenGui") and (child.Name:find("Dominator") or child.Name == "TwistedInterceptorHUD" or child.Name == "BodyDropTunerGui" or child.Name == "SpikeTunerGui") then
-                        child:Destroy()
-                    end
-                end
-            end)
-        end
-    end
-
-    driveScreenGui = Instance.new("ScreenGui")
-    driveScreenGui.Name = "TwistedInterceptorHUD"
-    driveScreenGui.ResetOnSpawn = false
-    driveScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    driveScreenGui.Enabled = false
-    driveScreenGui.Parent = guiParent
-
-    mainFrame = Instance.new("Frame")
-    mainFrame.Name = "MainFrame"
-    mainFrame.Size = UDim2.new(1, 0, 1, 0)
-    mainFrame.BackgroundTransparency = 1
-    mainFrame.Parent = driveScreenGui
-
-    hideBtn = Instance.new("TextButton")
-    hideBtn.Name = "HideGuiBtn"
-    hideBtn.Size = UDim2.new(0, 110, 0, 36)
-    hideBtn.Position = UDim2.new(1, -125, 0, 15)
-    hideBtn.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
-    hideBtn.BackgroundTransparency = 0.1
-    hideBtn.BorderSizePixel = 0
-    hideBtn.Text = "Hide GUI"
-    hideBtn.TextColor3 = Color3.fromRGB(240, 242, 248)
-    hideBtn.TextSize = 14
-    hideBtn.Font = Enum.Font.GothamBold
-    hideBtn.Parent = driveScreenGui
-
-    local hideCorner = Instance.new("UICorner")
-    hideCorner.CornerRadius = UDim.new(0, 8)
-    hideCorner.Parent = hideBtn
-
-    local hideStroke = Instance.new("UIStroke")
-    hideStroke.Color = Color3.fromRGB(52, 56, 66)
-    hideStroke.Thickness = 1.5
-    hideStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    hideStroke.Parent = hideBtn
-
-    hideBtn.MouseButton1Click:Connect(function()
-        setAllGuiHidden(not isGuiHidden)
-    end)
-
-    local dashPanel = Instance.new("Frame")
-    dashPanel.Name = "TwistedDashPanel"
-    dashPanel.Size = UDim2.new(0, 276, 0, 118)
-    dashPanel.Position = UDim2.new(0.5, -158, 1, -126)
-    dashPanel.BackgroundColor3 = Color3.fromRGB(20, 22, 26)
-    dashPanel.BackgroundTransparency = 0.1
-    dashPanel.BorderSizePixel = 0
-    dashPanel.Parent = mainFrame
-
-    local dashCorner = Instance.new("UICorner")
-    dashCorner.CornerRadius = UDim.new(0, 10)
-    dashCorner.Parent = dashPanel
-
-    local dashStroke = Instance.new("UIStroke")
-    dashStroke.Color = Color3.fromRGB(52, 56, 66)
-    dashStroke.Thickness = 1.5
-    dashStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    dashStroke.Parent = dashPanel
-
-    local mesonetLabel = Instance.new("TextLabel")
-    mesonetLabel.Name = "MesonetLabel"
-    mesonetLabel.Size = UDim2.new(0, 110, 0, 20)
-    mesonetLabel.Position = UDim2.new(0, 10, 0, 6)
-    mesonetLabel.BackgroundTransparency = 1
-    mesonetLabel.Text = "MESONET"
-    mesonetLabel.TextXAlignment = Enum.TextXAlignment.Left
-    mesonetLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
-    mesonetLabel.TextSize = 12
-    mesonetLabel.Font = Enum.Font.GothamBold
-    mesonetLabel.Parent = dashPanel
-
-    local windLabel = Instance.new("TextLabel")
-    windLabel.Name = "WindLabel"
-    windLabel.Size = UDim2.new(0, 62, 0, 20)
-    windLabel.Position = UDim2.new(0, 134, 0, 6)
-    windLabel.BackgroundTransparency = 1
-    windLabel.Text = "18mph"
-    windLabel.TextXAlignment = Enum.TextXAlignment.Right
-    windLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
-    windLabel.TextSize = 12
-    windLabel.Font = Enum.Font.GothamBold
-    windLabel.Parent = dashPanel
-
-    deployMainBtn = Instance.new("TextButton")
-    deployMainBtn.Name = "DeployBtn"
-    deployMainBtn.Size = UDim2.new(0, 64, 0, 20)
-    deployMainBtn.Position = UDim2.new(1, -72, 0, 6)
-    deployMainBtn.BackgroundColor3 = Color3.fromRGB(36, 38, 44)
-    deployMainBtn.BorderSizePixel = 0
-    deployMainBtn.Text = "DEPLOY"
-    deployMainBtn.TextColor3 = Color3.fromRGB(240, 242, 248)
-    deployMainBtn.TextSize = 10
-    deployMainBtn.Font = Enum.Font.GothamBlack
-    deployMainBtn.Parent = dashPanel
-
-    local deployCorner = Instance.new("UICorner")
-    deployCorner.CornerRadius = UDim.new(0, 5)
-    deployCorner.Parent = deployMainBtn
-
-    deployMainBtn.MouseButton1Click:Connect(function()
-        autoDeploySequenceToken = autoDeploySequenceToken + 1
-        local seqToken = autoDeploySequenceToken
-        local shouldDeploy = not (isDropped or isSpikeLowered)
-
-        if shouldDeploy then
-            haltVehicleImmediately()
-            if not isDropped then
-                setBodyDropState(true, function()
-                    if autoDeploySequenceToken == seqToken and isDropped and not isSpikeLowered then
-                        setSpikesState(true, nil)
-                    end
-                end)
+        elseif engineRunning and stateRef.reverse then
+            if currentForwardSpeed > 1 then
+                currentForwardSpeed = math.max(0, currentForwardSpeed - 56 * clampedDt)
             else
-                setSpikesState(true, nil)
+                local revRatio = math.clamp(math.abs(currentForwardSpeed) / MAX_REVERSE_MPH, 0, 1)
+                local revTorque = 20 * (1 - 0.7 * revRatio) + 3
+                currentForwardSpeed = math.max(-MAX_REVERSE_MPH, currentForwardSpeed - revTorque * clampedDt)
             end
-        else
-            if isSpikeLowered then
-                setSpikesState(false, function()
-                    if autoDeploySequenceToken == seqToken and not isSpikeLowered and isDropped then
-                        setBodyDropState(false, nil)
-                    end
-                end)
-            else
-                setBodyDropState(false, nil)
-            end
-        end
-    end)
-
-    local function createDashIconBtn(name, labelText, xPos, callback, bgColor)
-        local btn = Instance.new("TextButton")
-        btn.Name = name
-        btn.Size = UDim2.new(0, 28, 0, 22)
-        btn.Position = UDim2.new(0, xPos, 0, 32)
-        btn.BackgroundColor3 = bgColor or Color3.fromRGB(32, 34, 40)
-        btn.BorderSizePixel = 0
-        btn.Text = labelText
-        btn.TextColor3 = Color3.fromRGB(245, 245, 250)
-        btn.TextSize = 10
-        btn.Font = Enum.Font.GothamBold
-        btn.Parent = dashPanel
-
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(0, 5)
-        c.Parent = btn
-
-        btn.MouseButton1Click:Connect(callback)
-        return btn
-    end
-
-    airbagIconBtn = createDashIconBtn("AirbagIconBtn", "AIR", 10, toggleBodyDrop)
-    spikeIconBtn = createDashIconBtn("SpikeIconBtn", "SPK", 42, toggleSpikes)
-    lightsIconBtn = createDashIconBtn("LightsIconBtn", "LGT", 74, cycleLights)
-    cabinIconBtn = createDashIconBtn("CabinIconBtn", "CAB", 106, toggleCabinLight)
-    cruiseIconBtn = createDashIconBtn("CruiseIconBtn", "CRS", 138, toggleCruiseControl)
-    engineIconBtn = createDashIconBtn("EngineIconBtn", "ENG", 170, toggleEngineState, Color3.fromRGB(165, 38, 38))
-    createDashIconBtn("EjectIconBtn", "EXIT", 232, function()
-        if activeSeatedSeat then
-            exitCustomSeat(activeSeatedSeat)
-        end
-    end, Color3.fromRGB(165, 38, 38))
-
-    local fuelBarBg = Instance.new("Frame")
-    fuelBarBg.Name = "FuelBarBg"
-    fuelBarBg.Size = UDim2.new(0, 186, 0, 20)
-    fuelBarBg.Position = UDim2.new(0, 10, 0, 62)
-    fuelBarBg.BackgroundColor3 = Color3.fromRGB(34, 36, 42)
-    fuelBarBg.BorderSizePixel = 0
-    fuelBarBg.Parent = dashPanel
-
-    local fuelBgCorner = Instance.new("UICorner")
-    fuelBgCorner.CornerRadius = UDim.new(0, 6)
-    fuelBgCorner.Parent = fuelBarBg
-
-    local fuelBarFill = Instance.new("Frame")
-    fuelBarFill.Name = "FuelBarFill"
-    fuelBarFill.Size = UDim2.new(0.98, 0, 1, 0)
-    fuelBarFill.BackgroundColor3 = Color3.fromRGB(224, 106, 78)
-    fuelBarFill.BorderSizePixel = 0
-    fuelBarFill.Parent = fuelBarBg
-
-    local fuelFillCorner = Instance.new("UICorner")
-    fuelFillCorner.CornerRadius = UDim.new(0, 6)
-    fuelFillCorner.Parent = fuelBarFill
-
-    local fuelPctLabel = Instance.new("TextLabel")
-    fuelPctLabel.Name = "FuelPctLabel"
-    fuelPctLabel.Size = UDim2.new(0, 68, 0, 20)
-    fuelPctLabel.Position = UDim2.new(1, -74, 0, 62)
-    fuelPctLabel.BackgroundTransparency = 1
-    fuelPctLabel.Text = "098%"
-    fuelPctLabel.TextXAlignment = Enum.TextXAlignment.Right
-    fuelPctLabel.TextColor3 = Color3.fromRGB(240, 242, 248)
-    fuelPctLabel.TextSize = 14
-    fuelPctLabel.Font = Enum.Font.GothamBlack
-    fuelPctLabel.Parent = dashPanel
-
-    local speedBarBg = Instance.new("Frame")
-    speedBarBg.Name = "SpeedBarBg"
-    speedBarBg.Size = UDim2.new(0, 186, 0, 20)
-    speedBarBg.Position = UDim2.new(0, 10, 0, 88)
-    speedBarBg.BackgroundColor3 = Color3.fromRGB(34, 36, 42)
-    speedBarBg.BorderSizePixel = 0
-    speedBarBg.Parent = dashPanel
-
-    local speedBgCorner = Instance.new("UICorner")
-    speedBgCorner.CornerRadius = UDim.new(0, 6)
-    speedBgCorner.Parent = speedBarBg
-
-    local speedBarFill = Instance.new("Frame")
-    speedBarFill.Name = "SpeedBarFill"
-    speedBarFill.Size = UDim2.new(0, 0, 1, 0)
-    speedBarFill.BackgroundColor3 = Color3.fromRGB(66, 152, 224)
-    speedBarFill.BorderSizePixel = 0
-    speedBarFill.Parent = speedBarBg
-
-    local speedFillCorner = Instance.new("UICorner")
-    speedFillCorner.CornerRadius = UDim.new(0, 6)
-    speedFillCorner.Parent = speedBarFill
-
-    local speedLabel = Instance.new("TextLabel")
-    speedLabel.Name = "SpeedLabel"
-    speedLabel.Size = UDim2.new(0, 68, 0, 20)
-    speedLabel.Position = UDim2.new(1, -74, 0, 88)
-    speedLabel.BackgroundTransparency = 1
-    speedLabel.Text = "000mph"
-    speedLabel.TextXAlignment = Enum.TextXAlignment.Right
-    speedLabel.TextColor3 = Color3.fromRGB(240, 242, 248)
-    speedLabel.TextSize = 14
-    speedLabel.Font = Enum.Font.GothamBlack
-    speedLabel.Parent = dashPanel
-
-    local function createSteerPad(name, text, xOffset, stateKey)
-        local btn = Instance.new("TextButton")
-        btn.Name = name
-        btn.Size = UDim2.new(0, 62, 0, 62)
-        btn.Position = UDim2.new(0, xOffset, 1, -84)
-        btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
-        btn.BackgroundTransparency = 0.12
-        btn.BorderSizePixel = 0
-        btn.Text = text
-        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        btn.TextSize = 28
-        btn.Font = Enum.Font.GothamBold
-        btn.AutoButtonColor = false
-        btn.Parent = mainFrame
-
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 14)
-        corner.Parent = btn
-
-        btn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                stateRef[stateKey] = true
-                btn.BackgroundColor3 = Color3.fromRGB(45, 50, 60)
-            end
-        end)
-
-        btn.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                stateRef[stateKey] = false
-                btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
-            end
-        end)
-
-        return btn
-    end
-
-    createSteerPad("SteerLeftPad", "<", 62, "left")
-    createSteerPad("SteerRightPad", ">", 132, "right")
-
-    local function createPedalPad(name, size, pos, stripeCount, stateKey)
-        local btn = Instance.new("TextButton")
-        btn.Name = name
-        btn.Size = size
-        btn.Position = pos
-        btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
-        btn.BackgroundTransparency = 0.12
-        btn.BorderSizePixel = 0
-        btn.Text = ""
-        btn.AutoButtonColor = false
-        btn.Parent = mainFrame
-
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 12)
-        corner.Parent = btn
-
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = Color3.fromRGB(48, 52, 60)
-        stroke.Thickness = 1.5
-        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-        stroke.Parent = btn
-
-        local padW = size.X.Offset
-        local padH = size.Y.Offset
-        local stripeW = 4
-        local totalStripesW = stripeCount * stripeW
-        local gap = (padW - totalStripesW) / (stripeCount + 1)
-
-        for i = 1, stripeCount do
-            local stripe = Instance.new("Frame")
-            stripe.Name = "Stripe_" .. tostring(i)
-            stripe.Size = UDim2.new(0, stripeW, 0, padH - 22)
-            stripe.Position = UDim2.new(0, math.floor(gap * i + stripeW * (i - 1)), 0, 11)
-            stripe.BackgroundColor3 = Color3.fromRGB(228, 232, 240)
-            stripe.BorderSizePixel = 0
-            stripe.Parent = btn
-
-            local sc = Instance.new("UICorner")
-            sc.CornerRadius = UDim.new(0, 2)
-            sc.Parent = stripe
-        end
-
-        btn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                stateRef[stateKey] = true
-                if cruiseControlActive and (stateKey == "forward" or stateKey == "reverse" or stateKey == "brake") then
-                    setCruiseControl(false, 0)
-                end
-                btn.BackgroundColor3 = Color3.fromRGB(45, 50, 60)
-            end
-        end)
-
-        btn.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                stateRef[stateKey] = false
-                btn.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
-            end
-        end)
-
-        return btn
-    end
-
-    createPedalPad("BrakePedal", UDim2.new(0, 74, 0, 74), UDim2.new(1, -172, 1, -92), 6, "reverse")
-    createPedalPad("GasPedal", UDim2.new(0, 70, 0, 134), UDim2.new(1, -90, 1, -152), 5, "forward")
-
-    UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if gameProcessed or not driveScreenGui.Enabled then return end
-        if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up then
-            stateRef.forward = true
-            if cruiseControlActive then
-                setCruiseControl(false, 0)
-            end
-        elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down then
-            stateRef.reverse = true
-            if cruiseControlActive then
-                setCruiseControl(false, 0)
-            end
-        elseif input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
-            stateRef.left = true
-        elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
-            stateRef.right = true
-        elseif input.KeyCode == Enum.KeyCode.Space then
-            stateRef.brake = true
-            if cruiseControlActive then
-                setCruiseControl(false, 0)
-            end
-        end
-    end)
-
-    UserInputService.InputEnded:Connect(function(input)
-        if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up then
-            stateRef.forward = false
-        elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down then
-            stateRef.reverse = false
-        elseif input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
-            stateRef.left = false
-        elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
-            stateRef.right = false
-        elseif input.KeyCode == Enum.KeyCode.Space then
-            stateRef.brake = false
-        end
-    end)
-
-    local currentSpinSpeed = math.rad(140)
-    local targetSpinSpeed = math.rad(180)
-    local nextGustTime = tick() + 1.5
-    local displayedWindMph = 18
-
-    local wheelbase = math.max(spanZ * 0.58, 10.5)
-    local maxSteerRad = math.rad(34)
-    local smoothedPitch = 0
-    local smoothedRoll = 0
-    local wasMovingSign = 0
-    local slipAngle = 0
-
-    RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value - 1, function(dt)
-        if not model or not model.Parent then
-            if descAddedConn then
-                descAddedConn:Disconnect()
-            end
-            if isGuiHidden then
-                setAllGuiHidden(false)
-            end
-            setCabinMuffleState(false)
-            pcall(function()
-                RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
-            end)
-            return
-        end
-
-        local clampedDt = math.min(dt, 0.05)
-        local inFirstPerson = isCameraInFirstPerson()
-        setCabinMuffleState(inFirstPerson)
-
-        if inFirstPerson then
-            local now = tick()
-            if now - lastFullSoundScan >= 0.2 then
-                lastFullSoundScan = now
-                scanAndMuffleAllSounds()
-            end
-        end
-
-        if propellerPart and propellerPart.Parent then
-            local now = tick()
-            if now >= nextGustTime then
-                local roll = math.random()
-                if roll < 0.15 then
-                    targetSpinSpeed = math.rad(math.random(15, 65))
-                elseif roll < 0.75 then
-                    targetSpinSpeed = math.rad(math.random(140, 340))
-                else
-                    targetSpinSpeed = math.rad(math.random(420, 720))
-                end
-                nextGustTime = now + (math.random(8, 32) / 10)
-            end
-            local lerpAlpha = 1 - math.exp(-2.2 * clampedDt)
-            currentSpinSpeed = currentSpinSpeed + (targetSpinSpeed - currentSpinSpeed) * lerpAlpha
-            propellerAngle = (propellerAngle + currentSpinSpeed * clampedDt) % (math.pi * 2)
-            displayedWindMph = math.floor(math.deg(currentSpinSpeed) * 0.085 + 0.5)
-        end
-
-        local prevSpeed = currentForwardSpeed
-        local blockedDrive = isDriveBlocked()
-        local canDrive = isDriverSeated and not blockedDrive
-
-        if blockedDrive then
-            currentForwardSpeed = 0
-            currentYawRate = 0
-        elseif canDrive then
-            if stateRef.brake then
-                local brakeDecel = 62
-                if currentForwardSpeed > 0 then
-                    currentForwardSpeed = math.max(0, currentForwardSpeed - brakeDecel * clampedDt)
-                elseif currentForwardSpeed < 0 then
-                    currentForwardSpeed = math.min(0, currentForwardSpeed + brakeDecel * clampedDt)
-                end
-            elseif engineRunning and stateRef.forward then
-                if currentForwardSpeed < -1 then
-                    currentForwardSpeed = math.min(0, currentForwardSpeed + 52 * clampedDt)
-                else
-                    local speedRatio = math.clamp(currentForwardSpeed / MAX_SPEED_MPH, 0, 1)
-                    local torqueCurve = 26 * (1 - 0.74 * (speedRatio ^ 1.35)) + 3.2
-                    currentForwardSpeed = math.min(MAX_SPEED_MPH, currentForwardSpeed + torqueCurve * clampedDt)
-                end
-            elseif engineRunning and stateRef.reverse then
-                if currentForwardSpeed > 1 then
-                    currentForwardSpeed = math.max(0, currentForwardSpeed - 56 * clampedDt)
-                else
-                    local revRatio = math.clamp(math.abs(currentForwardSpeed) / MAX_REVERSE_MPH, 0, 1)
-                    local revTorque = 20 * (1 - 0.7 * revRatio) + 3
-                    currentForwardSpeed = math.max(-MAX_REVERSE_MPH, currentForwardSpeed - revTorque * clampedDt)
-                end
-            elseif engineRunning and cruiseControlActive then
-                local speedError = cruiseTargetSpeed - currentForwardSpeed
-                if math.abs(speedError) <= 0.15 then
-                    currentForwardSpeed = cruiseTargetSpeed
-                elseif speedError > 0 then
-                    local speedRatio = math.clamp(math.abs(currentForwardSpeed) / MAX_SPEED_MPH, 0, 1)
-                    local torqueCurve = 26 * (1 - 0.74 * (speedRatio ^ 1.35)) + 3.2
-                    currentForwardSpeed = math.min(cruiseTargetSpeed, currentForwardSpeed + torqueCurve * clampedDt)
-                else
-                    local coastDrag = 5.5 + 0.085 * math.abs(currentForwardSpeed)
-                    currentForwardSpeed = math.max(cruiseTargetSpeed, currentForwardSpeed - coastDrag * clampedDt)
-                end
+        elseif engineRunning and cruiseControlActive then
+            local speedError = cruiseTargetSpeed - currentForwardSpeed
+            if math.abs(speedError) <= 0.15 then
+                currentForwardSpeed = cruiseTargetSpeed
+            elseif speedError > 0 then
+                local speedRatio = math.clamp(math.abs(currentForwardSpeed) / MAX_SPEED_MPH, 0, 1)
+                local torqueCurve = 26 * (1 - 0.74 * (speedRatio ^ 1.35)) + 3.2
+                currentForwardSpeed = math.min(cruiseTargetSpeed, currentForwardSpeed + torqueCurve * clampedDt)
             else
                 local coastDrag = 5.5 + 0.085 * math.abs(currentForwardSpeed)
-                if currentForwardSpeed > 0 then
-                    currentForwardSpeed = math.max(0, currentForwardSpeed - coastDrag * clampedDt)
-                elseif currentForwardSpeed < 0 then
-                    currentForwardSpeed = math.min(0, currentForwardSpeed + coastDrag * clampedDt)
-                end
+                currentForwardSpeed = math.max(cruiseTargetSpeed, currentForwardSpeed - coastDrag * clampedDt)
             end
         else
-            local coastDrag = 14
+            local coastDrag = 5.5 + 0.085 * math.abs(currentForwardSpeed)
             if currentForwardSpeed > 0 then
                 currentForwardSpeed = math.max(0, currentForwardSpeed - coastDrag * clampedDt)
             elseif currentForwardSpeed < 0 then
                 currentForwardSpeed = math.min(0, currentForwardSpeed + coastDrag * clampedDt)
             end
         end
-
-        stateRef.currentSpeed = currentForwardSpeed
-
-        if isDriverSeated and engineRunning and engineIdleSound and engineIdleSound.Parent and engineIdleSound.IsPlaying then
-            local speedNorm = math.clamp(math.abs(currentForwardSpeed) / MAX_SPEED_MPH, 0, 1)
-            local gearScaled = (speedNorm * 3.4) % 1
-            local baseRpm = 0.12 + (speedNorm * 0.55) + (gearScaled * 0.25 * math.min(1, speedNorm * 4))
-            local throttleRev = (stateRef.forward or stateRef.reverse or cruiseControlActive) and 0.18 or 0
-            local targetRpm = math.clamp(baseRpm + throttleRev, 0, 1.15)
-            local rpmRate = (targetRpm > currentEngineRpm) and 4.5 or 2.8
-            currentEngineRpm = currentEngineRpm + (targetRpm - currentEngineRpm) * (1 - math.exp(-rpmRate * clampedDt))
-            engineIdleSound.PlaybackSpeed = 0.82 + (currentEngineRpm * 0.98)
-            engineIdleSound.Volume = 2.4 + (currentEngineRpm * 1.2)
+    else
+        local coastDrag = 14
+        if currentForwardSpeed > 0 then
+            currentForwardSpeed = math.max(0, currentForwardSpeed - coastDrag * clampedDt)
+        elseif currentForwardSpeed < 0 then
+            currentForwardSpeed = math.min(0, currentForwardSpeed + coastDrag * clampedDt)
         end
+    end
 
-        if math.abs(prevSpeed) > 1.5 then
-            wasMovingSign = prevSpeed > 0 and 1 or -1
+    stateRef.currentSpeed = currentForwardSpeed
+
+    if isDriverSeated and engineRunning and engineIdleSound and engineIdleSound.Parent and engineIdleSound.IsPlaying then
+        local speedNorm = math.clamp(math.abs(currentForwardSpeed) / MAX_SPEED_MPH, 0, 1)
+        local gearScaled = (speedNorm * 3.4) % 1
+        local baseRpm = 0.12 + (speedNorm * 0.55) + (gearScaled * 0.25 * math.min(1, speedNorm * 4))
+        local throttleRev = (stateRef.forward or stateRef.reverse or cruiseControlActive) and 0.18 or 0
+        local targetRpm = math.clamp(baseRpm + throttleRev, 0, 1.15)
+        local rpmRate = (targetRpm > currentEngineRpm) and 4.5 or 2.8
+        currentEngineRpm = currentEngineRpm + (targetRpm - currentEngineRpm) * (1 - math.exp(-rpmRate * clampedDt))
+        engineIdleSound.PlaybackSpeed = 0.82 + (currentEngineRpm * 0.98)
+        engineIdleSound.Volume = 2.4 + (currentEngineRpm * 1.2)
+    end
+
+    if math.abs(prevSpeed) > 1.5 then
+        wasMovingSign = prevSpeed > 0 and 1 or -1
+    end
+    if math.abs(prevSpeed) > 0.25 and math.abs(currentForwardSpeed) <= 0.05 then
+        local stopStrength = math.clamp(math.abs(prevSpeed) / 45, 0.25, 1.0)
+        rockPitchVel = rockPitchVel - (wasMovingSign * stopStrength * 0.34)
+        wasMovingSign = 0
+    end
+
+    local speedMphAbs = math.abs(currentForwardSpeed)
+    local highSpeedFactor = math.clamp((speedMphAbs - 15) / (MAX_SPEED_MPH - 15), 0, 1)
+    local speedSteerLimit = math.lerp(maxSteerRad, math.rad(11), highSpeedFactor ^ 0.85)
+    local targetSteer = 0
+    if canDrive then
+        if stateRef.left then
+            targetSteer = speedSteerLimit
+        elseif stateRef.right then
+            targetSteer = -speedSteerLimit
         end
-        if math.abs(prevSpeed) > 0.25 and math.abs(currentForwardSpeed) <= 0.05 then
-            local stopStrength = math.clamp(math.abs(prevSpeed) / 45, 0.25, 1.0)
-            rockPitchVel = rockPitchVel - (wasMovingSign * stopStrength * 0.34)
-            wasMovingSign = 0
+    end
+
+    local selfCenterBoost = (targetSteer == 0) and (5.5 + 4.5 * math.clamp(speedMphAbs / 40, 0, 1)) or 5.2
+    currentSteerAngle = currentSteerAngle + (targetSteer - currentSteerAngle) * (1 - math.exp(-selfCenterBoost * clampedDt))
+
+    local studsPerSec = currentForwardSpeed * MPH_TO_STUDS
+    local moveDist = studsPerSec * clampedDt
+
+    local targetYawRate = 0
+    if not blockedDrive and math.abs(studsPerSec) > 0.12 then
+        local understeerFactor = 1 + (0.00028 * (speedMphAbs ^ 2))
+        local effectiveWheelbase = wheelbase * understeerFactor
+        local steerSin = math.sin(currentSteerAngle)
+        if math.abs(steerSin) > 0.0005 then
+            targetYawRate = (studsPerSec / effectiveWheelbase) * steerSin
         end
+    end
 
-        local speedMphAbs = math.abs(currentForwardSpeed)
-        local highSpeedFactor = math.clamp((speedMphAbs - 15) / (MAX_SPEED_MPH - 15), 0, 1)
-        local speedSteerLimit = math.lerp(maxSteerRad, math.rad(11), highSpeedFactor ^ 0.85)
-        local targetSteer = 0
-        if canDrive then
-            if stateRef.left then
-                targetSteer = speedSteerLimit
-            elseif stateRef.right then
-                targetSteer = -speedSteerLimit
-            end
-        end
+    local tireGripResponse = math.lerp(10.5, 6.2, highSpeedFactor)
+    currentYawRate = currentYawRate + (targetYawRate - currentYawRate) * (1 - math.exp(-tireGripResponse * clampedDt))
+    local yawDelta = blockedDrive and 0 or (currentYawRate * clampedDt)
 
-        local selfCenterBoost = (targetSteer == 0) and (5.5 + 4.5 * math.clamp(speedMphAbs / 40, 0, 1)) or 5.2
-        currentSteerAngle = currentSteerAngle + (targetSteer - currentSteerAngle) * (1 - math.exp(-selfCenterBoost * clampedDt))
+    local targetSlip = math.clamp(-currentYawRate * highSpeedFactor * 0.09, math.rad(-7), math.rad(7))
+    slipAngle = slipAngle + (targetSlip - slipAngle) * (1 - math.exp(-8 * clampedDt))
 
-        local studsPerSec = currentForwardSpeed * MPH_TO_STUDS
-        local moveDist = studsPerSec * clampedDt
+    local velocityLocal = CFrame.Angles(0, slipAngle, 0):VectorToWorldSpace(Vector3.new(0, 0, -moveDist))
+    currentVehicleCFrame = currentVehicleCFrame * CFrame.Angles(0, yawDelta, 0) + (currentVehicleCFrame - currentVehicleCFrame.Position):VectorToWorldSpace(velocityLocal)
 
-        local targetYawRate = 0
-        if not blockedDrive and math.abs(studsPerSec) > 0.12 then
-            local understeerFactor = 1 + (0.00028 * (speedMphAbs ^ 2))
-            local effectiveWheelbase = wheelbase * understeerFactor
-            local steerSin = math.sin(currentSteerAngle)
-            if math.abs(steerSin) > 0.0005 then
-                targetYawRate = (studsPerSec / effectiveWheelbase) * steerSin
-            end
-        end
+    local curChar = player.Character
+    local params = buildGroundFilter(curChar)
+    local pos = currentVehicleCFrame.Position
+    local _, currentYaw, _ = currentVehicleCFrame:ToEulerAnglesYXZ()
+    local yawOnlyCFrame = CFrame.new(pos) * CFrame.Angles(0, currentYaw, 0)
 
-        local tireGripResponse = math.lerp(10.5, 6.2, highSpeedFactor)
-        currentYawRate = currentYawRate + (targetYawRate - currentYawRate) * (1 - math.exp(-tireGripResponse * clampedDt))
-        local yawDelta = blockedDrive and 0 or (currentYawRate * clampedDt)
+    local wheelHitCount = 0
+    local sumWheelGroundY = 0
+    local frontSumY, frontCount = 0, 0
+    local rearSumY, rearCount = 0, 0
+    local leftSumY, leftCount = 0, 0
+    local rightSumY, rightCount = 0, 0
+    local wheelGroundResults = {}
 
-        local targetSlip = math.clamp(-currentYawRate * highSpeedFactor * 0.09, math.rad(-7), math.rad(7))
-        slipAngle = slipAngle + (targetSlip - slipAngle) * (1 - math.exp(-8 * clampedDt))
-
-        local velocityLocal = CFrame.Angles(0, slipAngle, 0):VectorToWorldSpace(Vector3.new(0, 0, -moveDist))
-        currentVehicleCFrame = currentVehicleCFrame * CFrame.Angles(0, yawDelta, 0) + (currentVehicleCFrame - currentVehicleCFrame.Position):VectorToWorldSpace(velocityLocal)
-
-        local curChar = player.Character
-        local params = buildGroundFilter(curChar)
-        local pos = currentVehicleCFrame.Position
-        local _, currentYaw, _ = currentVehicleCFrame:ToEulerAnglesYXZ()
-        local yawOnlyCFrame = CFrame.new(pos) * CFrame.Angles(0, currentYaw, 0)
-
-        local wheelHitCount = 0
-        local sumWheelGroundY = 0
-        local frontSumY, frontCount = 0, 0
-        local rearSumY, rearCount = 0, 0
-        local leftSumY, leftCount = 0, 0
-        local rightSumY, rightCount = 0, 0
-        local wheelGroundResults = {}
-
-        for idx, asm in ipairs(wheelAssemblies) do
-            local hubWorld = yawOnlyCFrame:PointToWorldSpace(asm.centerLocal)
-            local wRay = raycastSolidGround(Vector3.new(hubWorld.X, pos.Y + 14, hubWorld.Z), 45, params)
-            if wRay then
-                local gY = wRay.Position.Y + TIRE_CLEARANCE
-                wheelGroundResults[idx] = gY
-                wheelHitCount = wheelHitCount + 1
-                sumWheelGroundY = sumWheelGroundY + gY
-                if asm.centerLocal.Z < 0 then
-                    frontSumY = frontSumY + gY
-                    frontCount = frontCount + 1
-                else
-                    rearSumY = rearSumY + gY
-                    rearCount = rearCount + 1
-                end
-                if asm.centerLocal.X < 0 then
-                    leftSumY = leftSumY + gY
-                    leftCount = leftCount + 1
-                else
-                    rightSumY = rightSumY + gY
-                    rightCount = rightCount + 1
-                end
-            end
-        end
-
-        local targetSurfaceY = (wheelHitCount > 0) and (sumWheelGroundY / wheelHitCount) or (standingSurfaceY + TIRE_CLEARANCE)
-        local targetPivotY = targetSurfaceY - lowestWheelLocalY
-        local nextPivotY = pos.Y + (targetPivotY - pos.Y) * (1 - math.exp(-12 * clampedDt))
-
-        local targetPitch = 0
-        local targetRoll = 0
-        if frontCount > 0 and rearCount > 0 then
-            targetPitch = math.clamp(math.atan2((frontSumY / frontCount) - (rearSumY / rearCount), wheelbase), math.rad(-22), math.rad(22))
-        end
-        if leftCount > 0 and rightCount > 0 then
-            local trackWidth = math.max(halfWidth * 1.5, 5)
-            targetRoll = math.clamp(math.atan2((rightSumY / rightCount) - (leftSumY / leftCount), trackWidth), math.rad(-22), math.rad(22))
-        end
-
-        local tiltSmoothAlpha = 1 - math.exp(-7.5 * clampedDt)
-        smoothedPitch = smoothedPitch + (targetPitch - smoothedPitch) * tiltSmoothAlpha
-        smoothedRoll = smoothedRoll + (targetRoll - smoothedRoll) * tiltSmoothAlpha
-
-        currentVehicleCFrame = CFrame.new(pos.X, nextPivotY, pos.Z) * CFrame.fromEulerAnglesYXZ(smoothedPitch, currentYaw, smoothedRoll)
-
-        local wheelAlpha = 1 - math.exp(-14 * clampedDt)
-        for idx, asm in ipairs(wheelAssemblies) do
-            local gY = wheelGroundResults[idx]
-            if gY then
-                local baseBottomWorldY = currentVehicleCFrame:PointToWorldSpace(Vector3.new(asm.centerLocal.X, asm.bottomLocalY, asm.centerLocal.Z)).Y
-                local desiredTravel = math.clamp(gY - baseBottomWorldY, -1.1, 1.35)
-                asm.targetTravelY = desiredTravel
+    for idx, asm in ipairs(wheelAssemblies) do
+        local hubWorld = yawOnlyCFrame:PointToWorldSpace(asm.centerLocal)
+        local wRay = raycastSolidGround(Vector3.new(hubWorld.X, pos.Y + 14, hubWorld.Z), 45, params)
+        if wRay then
+            local gY = wRay.Position.Y + TIRE_CLEARANCE
+            wheelGroundResults[idx] = gY
+            wheelHitCount = wheelHitCount + 1
+            sumWheelGroundY = sumWheelGroundY + gY
+            if asm.centerLocal.Z < 0 then
+                frontSumY = frontSumY + gY
+                frontCount = frontCount + 1
             else
-                asm.targetTravelY = 0
+                rearSumY = rearSumY + gY
+                rearCount = rearCount + 1
             end
-            asm.currentTravelY = asm.currentTravelY + (asm.targetTravelY - asm.currentTravelY) * wheelAlpha
-        end
-
-        local accelMphPerSec = (currentForwardSpeed - prevSpeed) / math.max(clampedDt, 0.001)
-        local targetBodyPitch = math.clamp(-accelMphPerSec * 0.00048, math.rad(-2.5), math.rad(2.5))
-        local lateralG = (studsPerSec * currentYawRate) / 32.2
-        local targetBodyRoll = math.clamp(-lateralG * 0.022, math.rad(-4.0), math.rad(4.0))
-
-        bodyPitch = bodyPitch + (targetBodyPitch - bodyPitch) * (1 - math.exp(-8 * clampedDt))
-        bodyRoll = bodyRoll + (targetBodyRoll - bodyRoll) * (1 - math.exp(-8 * clampedDt))
-
-        local pitchSpringForce = (-115 * rockPitch) - (11.5 * rockPitchVel)
-        rockPitchVel = rockPitchVel + pitchSpringForce * clampedDt
-        rockPitch = rockPitch + rockPitchVel * clampedDt
-
-        local rollSpringForce = (-105 * rockRoll) - (11 * rockRollVel)
-        rockRollVel = rockRollVel + rollSpringForce * clampedDt
-        rockRoll = rockRoll + rockRollVel * clampedDt
-
-        local bounceSpringForce = (-135 * bounceOffsetY) - (12.5 * bounceVelY)
-        bounceVelY = bounceVelY + bounceSpringForce * clampedDt
-        bounceOffsetY = bounceOffsetY + bounceVelY * clampedDt
-
-        if math.abs(moveDist) > 0.0001 then
-            local avgRadius = (#wheelAssemblies > 0 and wheelAssemblies[1].radius) or 1.8
-            wheelSpinAngle = (wheelSpinAngle + (moveDist / avgRadius)) % (math.pi * 2)
-        end
-
-        updateAllCFrames()
-
-        if activeSeatedSeat and activeSeatedSeat.Parent and curChar then
-            local curRoot = curChar:FindFirstChild("HumanoidRootPart")
-            if curRoot then
-                curRoot.CFrame = activeSeatedSeat.CFrame * CFrame.new(0, 1.5, 0)
+            if asm.centerLocal.X < 0 then
+                leftSumY = leftSumY + gY
+                leftCount = leftCount + 1
+            else
+                rightSumY = rightSumY + gY
+                rightCount = rightCount + 1
             end
         end
+    end
 
-        local displayMph = math.abs(math.floor(currentForwardSpeed + 0.5))
-        if speedLabel and speedLabel.Parent then
-            speedLabel.Text = string.format("%03dmph", displayMph)
+    local targetSurfaceY = (wheelHitCount > 0) and (sumWheelGroundY / wheelHitCount) or (standingSurfaceY + TIRE_CLEARANCE)
+    local targetPivotY = targetSurfaceY - lowestWheelLocalY
+    local nextPivotY = pos.Y + (targetPivotY - pos.Y) * (1 - math.exp(-12 * clampedDt))
+
+    local targetPitch = 0
+    local targetRoll = 0
+    if frontCount > 0 and rearCount > 0 then
+        targetPitch = math.clamp(math.atan2((frontSumY / frontCount) - (rearSumY / rearCount), wheelbase), math.rad(-22), math.rad(22))
+    end
+    if leftCount > 0 and rightCount > 0 then
+        local trackWidth = math.max(halfWidth * 1.5, 5)
+        targetRoll = math.clamp(math.atan2((rightSumY / rightCount) - (leftSumY / leftCount), trackWidth), math.rad(-22), math.rad(22))
+    end
+
+    local tiltSmoothAlpha = 1 - math.exp(-7.5 * clampedDt)
+    smoothedPitch = smoothedPitch + (targetPitch - smoothedPitch) * tiltSmoothAlpha
+    smoothedRoll = smoothedRoll + (targetRoll - smoothedRoll) * tiltSmoothAlpha
+
+    currentVehicleCFrame = CFrame.new(pos.X, nextPivotY, pos.Z) * CFrame.fromEulerAnglesYXZ(smoothedPitch, currentYaw, smoothedRoll)
+
+    local wheelAlpha = 1 - math.exp(-14 * clampedDt)
+    for idx, asm in ipairs(wheelAssemblies) do
+        local gY = wheelGroundResults[idx]
+        if gY then
+            local baseBottomWorldY = currentVehicleCFrame:PointToWorldSpace(Vector3.new(asm.centerLocal.X, asm.bottomLocalY, asm.centerLocal.Z)).Y
+            local desiredTravel = math.clamp(gY - baseBottomWorldY, -1.1, 1.35)
+            asm.targetTravelY = desiredTravel
+        else
+            asm.targetTravelY = 0
         end
-        if speedBarFill and speedBarFill.Parent then
-            speedBarFill.Size = UDim2.new(math.clamp(displayMph / MAX_SPEED_MPH, 0, 1), 0, 1, 0)
+        asm.currentTravelY = asm.currentTravelY + (asm.targetTravelY - asm.currentTravelY) * wheelAlpha
+    end
+
+    local accelMphPerSec = (currentForwardSpeed - prevSpeed) / math.max(clampedDt, 0.001)
+    local targetBodyPitch = math.clamp(-accelMphPerSec * 0.00048, math.rad(-2.5), math.rad(2.5))
+    local lateralG = (studsPerSec * currentYawRate) / 32.2
+    local targetBodyRoll = math.clamp(-lateralG * 0.022, math.rad(-4.0), math.rad(4.0))
+
+    bodyPitch = bodyPitch + (targetBodyPitch - bodyPitch) * (1 - math.exp(-8 * clampedDt))
+    bodyRoll = bodyRoll + (targetBodyRoll - bodyRoll) * (1 - math.exp(-8 * clampedDt))
+
+    local pitchSpringForce = (-115 * rockPitch) - (11.5 * rockPitchVel)
+    rockPitchVel = rockPitchVel + pitchSpringForce * clampedDt
+    rockPitch = rockPitch + rockPitchVel * clampedDt
+
+    local rollSpringForce = (-105 * rockRoll) - (11 * rockRollVel)
+    rockRollVel = rockRollVel + rollSpringForce * clampedDt
+    rockRoll = rockRoll + rockRollVel * clampedDt
+
+    local bounceSpringForce = (-135 * bounceOffsetY) - (12.5 * bounceVelY)
+    bounceVelY = bounceVelY + bounceSpringForce * clampedDt
+    bounceOffsetY = bounceOffsetY + bounceVelY * clampedDt
+
+    if math.abs(moveDist) > 0.0001 then
+        local avgRadius = (#wheelAssemblies > 0 and wheelAssemblies[1].radius) or 1.8
+        wheelSpinAngle = (wheelSpinAngle + (moveDist / avgRadius)) % (math.pi * 2)
+    end
+
+    updateAllCFrames()
+
+    if activeSeatedSeat and activeSeatedSeat.Parent and curChar then
+        local curRoot = curChar:FindFirstChild("HumanoidRootPart")
+        if curRoot then
+            curRoot.CFrame = activeSeatedSeat.CFrame * CFrame.new(0, 1.5, 0)
         end
-        if windLabel and windLabel.Parent then
-            windLabel.Text = tostring(displayedWindMph) .. "mph"
-        end
-    end)
-end
+    end
+
+    local displayMph = math.abs(math.floor(currentForwardSpeed + 0.5))
+    if speedLabel and speedLabel.Parent then
+        speedLabel.Text = string.format("%03dmph", displayMph)
+    end
+    if speedBarFill and speedBarFill.Parent then
+        speedBarFill.Size = UDim2.new(math.clamp(displayMph / MAX_SPEED_MPH, 0, 1), 0, 1, 0)
+    end
+    if windLabel and windLabel.Parent then
+        windLabel.Text = tostring(displayedWindMph) .. "mph"
+    end
+end)
