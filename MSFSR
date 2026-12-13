@@ -179,34 +179,28 @@ if success and objects and #objects > 0 then
         end
     end
 
-    local lowestWheelLocalY = math.huge
+    local wheelPartSet = {}
     if wheelsGroup then
-        for _, wp in ipairs(wheelsGroup:GetDescendants()) do
-            if wp:IsA("BasePart") then
-                local rel = vehicleBasis:ToObjectSpace(wp.CFrame)
-                local h = wp.Size * 0.5
-                for sx = -1, 1, 2 do
-                    for sy = -1, 1, 2 do
-                        for sz = -1, 1, 2 do
-                            local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
-                            if c.Y < lowestWheelLocalY then
-                                lowestWheelLocalY = c.Y
-                            end
-                        end
-                    end
-                end
+        if wheelsGroup:IsA("BasePart") then
+            wheelPartSet[wheelsGroup] = true
+        end
+        for _, desc in ipairs(wheelsGroup:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                wheelPartSet[desc] = true
             end
         end
-        if wheelsGroup:IsA("BasePart") then
-            local rel = vehicleBasis:ToObjectSpace(wheelsGroup.CFrame)
-            local h = wheelsGroup.Size * 0.5
-            for sx = -1, 1, 2 do
-                for sy = -1, 1, 2 do
-                    for sz = -1, 1, 2 do
-                        local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
-                        if c.Y < lowestWheelLocalY then
-                            lowestWheelLocalY = c.Y
-                        end
+    end
+
+    local lowestWheelLocalY = math.huge
+    for wp, _ in pairs(wheelPartSet) do
+        local rel = vehicleBasis:ToObjectSpace(wp.CFrame)
+        local h = wp.Size * 0.5
+        for sx = -1, 1, 2 do
+            for sy = -1, 1, 2 do
+                for sz = -1, 1, 2 do
+                    local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+                    if c.Y < lowestWheelLocalY then
+                        lowestWheelLocalY = c.Y
                     end
                 end
             end
@@ -217,34 +211,63 @@ if success and objects and #objects > 0 then
         lowestWheelLocalY = minY
     end
 
-    local groundScanParams = RaycastParams.new()
-    groundScanParams.FilterType = Enum.RaycastFilterType.Exclude
-    groundScanParams.FilterDescendantsInstances = { model, character }
-    groundScanParams.IgnoreWater = true
+    local function buildGroundFilter(curChar)
+        local excludeList = { model }
+        if curChar then
+            table.insert(excludeList, curChar)
+        end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Character and p.Character ~= curChar then
+                table.insert(excludeList, p.Character)
+            end
+        end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = excludeList
+        params.IgnoreWater = true
+        return params
+    end
+
+    local function raycastSolidGround(origin, distance, params)
+        local currentOrigin = origin
+        local remaining = distance
+        for _ = 1, 16 do
+            local res = workspace:Raycast(currentOrigin, Vector3.new(0, -remaining, 0), params)
+            if not res then
+                return nil
+            end
+            local hitInst = res.Instance
+            if hitInst and (hitInst:IsA("Terrain") or hitInst.CanCollide) then
+                return res
+            end
+            local traveled = currentOrigin.Y - res.Position.Y
+            remaining = remaining - traveled - 0.05
+            if remaining <= 0 then
+                return nil
+            end
+            currentOrigin = res.Position - Vector3.new(0, 0.05, 0)
+        end
+        return nil
+    end
 
     local function findStandingSurfaceY()
         local curChar = player.Character
         local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
         local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
-        if curChar then
-            groundScanParams.FilterDescendantsInstances = { model, curChar }
-        end
+        local params = buildGroundFilter(curChar)
 
-        if curHum and curHum.FloorMaterial ~= Enum.Material.Air and curRoot then
-            local footRay = workspace:Raycast(curRoot.Position, Vector3.new(0, -15, 0), groundScanParams)
-            if footRay then
+        if curRoot and curHum then
+            local hipHeight = curHum.HipHeight
+            local rootHalfY = curRoot.Size.Y * 0.5
+            local footY = curRoot.Position.Y - rootHalfY - hipHeight
+            local footRay = raycastSolidGround(curRoot.Position + Vector3.new(0, 2, 0), hipHeight + rootHalfY + 12, params)
+            if footRay and math.abs(footRay.Position.Y - footY) < 4 then
                 return footRay.Position.Y
             end
+            return footY
         end
 
-        if curRoot then
-            local downRay = workspace:Raycast(curRoot.Position + Vector3.new(0, 2, 0), Vector3.new(0, -60, 0), groundScanParams)
-            if downRay then
-                return downRay.Position.Y
-            end
-        end
-
-        local aheadRay = workspace:Raycast(spawnCFrame.Position + Vector3.new(0, 25, 0), Vector3.new(0, -80, 0), groundScanParams)
+        local aheadRay = raycastSolidGround(spawnCFrame.Position + Vector3.new(0, 25, 0), 80, params)
         if aheadRay then
             return aheadRay.Position.Y
         end
@@ -252,8 +275,8 @@ if success and objects and #objects > 0 then
         return spawnCFrame.Position.Y - HEIGHT_OFFSET
     end
 
-    local initialSurfaceY = findStandingSurfaceY()
-    local initialPivotY = initialSurfaceY - lowestWheelLocalY
+    local standingSurfaceY = findStandingSurfaceY()
+    local initialPivotY = standingSurfaceY - lowestWheelLocalY
     local spawnRotOnly = vehicleBasis - vehicleBasis.Position
     vehicleBasis = CFrame.new(vehicleBasis.Position.X, initialPivotY, vehicleBasis.Position.Z) * spawnRotOnly
     local currentVehicleCFrame = vehicleBasis
@@ -469,7 +492,7 @@ if success and objects and #objects > 0 then
 
     for _, part in ipairs(model:GetDescendants()) do
         if part:IsA("BasePart") then
-            local isWheel = partToWheelAssembly[part] or (wheelsGroup and (part == wheelsGroup or part:IsDescendantOf(wheelsGroup)))
+            local isWheel = partToWheelAssembly[part] or wheelPartSet[part]
             if not isWheel then
                 table.insert(bodyParts, part)
                 bodyRelCFrames[part] = vehicleBasis:ToObjectSpace(part.CFrame)
@@ -1222,9 +1245,7 @@ if success and objects and #objects > 0 then
         currentVehicleCFrame = currentVehicleCFrame * CFrame.Angles(0, yawDelta, 0) * CFrame.new(0, 0, -moveDist)
 
         local curChar = player.Character
-        if curChar then
-            groundScanParams.FilterDescendantsInstances = { model, curChar }
-        end
+        local params = buildGroundFilter(curChar)
 
         local sampleOffsets = {
             Vector3.new(0, 0, 0),
@@ -1234,16 +1255,18 @@ if success and objects and #objects > 0 then
             Vector3.new(halfWidth * 0.7, 0, spanZ * 0.35)
         }
 
+        local maxGroundY = -math.huge
         local hitCount = 0
-        local sumGroundY = 0
         local frontLeftY, frontRightY, rearLeftY, rearRightY = nil, nil, nil, nil
 
         for idx, offset in ipairs(sampleOffsets) do
             local sampleWorld = currentVehicleCFrame:PointToWorldSpace(offset)
-            local rayRes = workspace:Raycast(sampleWorld + Vector3.new(0, 12, 0), Vector3.new(0, -35, 0), groundScanParams)
+            local rayRes = raycastSolidGround(sampleWorld + Vector3.new(0, 18, 0), 55, params)
             if rayRes then
                 hitCount = hitCount + 1
-                sumGroundY = sumGroundY + rayRes.Position.Y
+                if rayRes.Position.Y > maxGroundY then
+                    maxGroundY = rayRes.Position.Y
+                end
                 if idx == 2 then frontLeftY = rayRes.Position.Y
                 elseif idx == 3 then frontRightY = rayRes.Position.Y
                 elseif idx == 4 then rearLeftY = rayRes.Position.Y
@@ -1251,16 +1274,10 @@ if success and objects and #objects > 0 then
             end
         end
 
-        local targetSurfaceY = nil
-        if hitCount > 0 then
-            targetSurfaceY = sumGroundY / hitCount
-        else
-            targetSurfaceY = findStandingSurfaceY()
-        end
-
+        local targetSurfaceY = (hitCount > 0) and maxGroundY or standingSurfaceY
         local targetPivotY = targetSurfaceY - lowestWheelLocalY
         local pos = currentVehicleCFrame.Position
-        local nextY = pos.Y + (targetPivotY - pos.Y) * (1 - math.exp(-22 * clampedDt))
+        local nextY = targetPivotY
 
         local terrainPitch = 0
         local terrainRoll = 0
