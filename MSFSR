@@ -617,16 +617,8 @@ if success and objects and #objects > 0 then
     local trackedMuffledSounds = {}
     local lastFullSoundScan = 0
 
-    local function isVehicleOwnAudio(snd)
-        if not snd then return false end
-        if snd:GetAttribute("MSFSR_VehicleAudio") then return true end
-        if model and snd:IsDescendantOf(model) then return true end
-        return false
-    end
-
     local function applyMuffleToSound(snd)
         if not snd or not snd:IsA("Sound") then return end
-        if isVehicleOwnAudio(snd) then return end
         if isMuffledActive then
             local eq = snd:FindFirstChild("MSFSR_DirectMuffleEQ")
             if not eq then
@@ -644,10 +636,19 @@ if success and objects and #objects > 0 then
     end
 
     local function scanAndMuffleAllSounds()
-        local servicesToScan = { workspace, SoundService }
+        local servicesToScan = {
+            workspace,
+            SoundService,
+            game:GetService("ReplicatedStorage"),
+            game:GetService("StarterGui"),
+            game:GetService("StarterPack")
+        }
         local pGui = player:FindFirstChildOfClass("PlayerGui")
         if pGui then
             table.insert(servicesToScan, pGui)
+        end
+        for _, p in ipairs(Players:GetPlayers()) do
+            table.insert(servicesToScan, p)
         end
         for _, svc in ipairs(servicesToScan) do
             for _, inst in ipairs(svc:GetDescendants()) do
@@ -906,21 +907,18 @@ if success and objects and #objects > 0 then
     airSound.Name = "AirbagSound"
     airSound.SoundId = "rbxassetid://" .. tostring(SOUND_ID)
     airSound.Volume = 1
-    airSound:SetAttribute("MSFSR_VehicleAudio", true)
     airSound.Parent = soundParent
 
     local spikeDownSound = Instance.new("Sound")
     spikeDownSound.Name = "SpikeDownSound"
     spikeDownSound.SoundId = "rbxassetid://" .. tostring(SPIKE_DOWN_SOUND_ID)
     spikeDownSound.Volume = 1
-    spikeDownSound:SetAttribute("MSFSR_VehicleAudio", true)
     spikeDownSound.Parent = soundParent
 
     local spikeUpSound = Instance.new("Sound")
     spikeUpSound.Name = "SpikeUpSound"
     spikeUpSound.SoundId = "rbxassetid://" .. tostring(SPIKE_UP_SOUND_ID)
     spikeUpSound.Volume = 1
-    spikeUpSound:SetAttribute("MSFSR_VehicleAudio", true)
     spikeUpSound.Parent = soundParent
 
     engineStartupSound = Instance.new("Sound")
@@ -928,7 +926,6 @@ if success and objects and #objects > 0 then
     engineStartupSound.SoundId = "rbxassetid://" .. tostring(ENGINE_STARTUP_SOUND_ID)
     engineStartupSound.Volume = 1.4
     engineStartupSound.Looped = false
-    engineStartupSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineStartupSound.Parent = soundParent
 
     engineIdleSound = Instance.new("Sound")
@@ -936,7 +933,6 @@ if success and objects and #objects > 0 then
     engineIdleSound.SoundId = "rbxassetid://" .. tostring(ENGINE_IDLE_SOUND_ID)
     engineIdleSound.Volume = 1.35
     engineIdleSound.Looped = true
-    engineIdleSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineIdleSound.Parent = soundParent
 
     task.spawn(function()
