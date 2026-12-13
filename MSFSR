@@ -736,7 +736,8 @@ if success and objects and #objects > 0 then
 
     local function toggleEngineState()
         setEngineState(not engineRunning)
-    end    local isGuiHidden = false
+    end
+    local isGuiHidden = false
     local savedExternalGuis = {}
     local externalGuiConn1 = nil
     local externalGuiConn2 = nil
