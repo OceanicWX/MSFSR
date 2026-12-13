@@ -168,6 +168,94 @@ if success and objects and #objects > 0 then
     end
 
     local vehicleBasis = CFrame.fromMatrix(spawnCFrame.Position, spawnCFrame:VectorToWorldSpace(rightLocalDir), Vector3.new(0, 1, 0), -spawnCFrame:VectorToWorldSpace(forwardLocalDir))
+
+    local wheelsGroup = model:FindFirstChild("Wheels", true) or model:FindFirstChild("Wheels Group", true)
+    if not wheelsGroup then
+        for _, obj in ipairs(model:GetDescendants()) do
+            if string.find(string.lower(obj.Name), "wheel") then
+                wheelsGroup = obj
+                break
+            end
+        end
+    end
+
+    local lowestWheelLocalY = math.huge
+    if wheelsGroup then
+        for _, wp in ipairs(wheelsGroup:GetDescendants()) do
+            if wp:IsA("BasePart") then
+                local rel = vehicleBasis:ToObjectSpace(wp.CFrame)
+                local h = wp.Size * 0.5
+                for sx = -1, 1, 2 do
+                    for sy = -1, 1, 2 do
+                        for sz = -1, 1, 2 do
+                            local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+                            if c.Y < lowestWheelLocalY then
+                                lowestWheelLocalY = c.Y
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if wheelsGroup:IsA("BasePart") then
+            local rel = vehicleBasis:ToObjectSpace(wheelsGroup.CFrame)
+            local h = wheelsGroup.Size * 0.5
+            for sx = -1, 1, 2 do
+                for sy = -1, 1, 2 do
+                    for sz = -1, 1, 2 do
+                        local c = rel:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+                        if c.Y < lowestWheelLocalY then
+                            lowestWheelLocalY = c.Y
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if lowestWheelLocalY == math.huge then
+        lowestWheelLocalY = minY
+    end
+
+    local groundScanParams = RaycastParams.new()
+    groundScanParams.FilterType = Enum.RaycastFilterType.Exclude
+    groundScanParams.FilterDescendantsInstances = { model, character }
+    groundScanParams.IgnoreWater = true
+
+    local function findStandingSurfaceY()
+        local curChar = player.Character
+        local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+        local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+        if curChar then
+            groundScanParams.FilterDescendantsInstances = { model, curChar }
+        end
+
+        if curHum and curHum.FloorMaterial ~= Enum.Material.Air and curRoot then
+            local footRay = workspace:Raycast(curRoot.Position, Vector3.new(0, -15, 0), groundScanParams)
+            if footRay then
+                return footRay.Position.Y
+            end
+        end
+
+        if curRoot then
+            local downRay = workspace:Raycast(curRoot.Position + Vector3.new(0, 2, 0), Vector3.new(0, -60, 0), groundScanParams)
+            if downRay then
+                return downRay.Position.Y
+            end
+        end
+
+        local aheadRay = workspace:Raycast(spawnCFrame.Position + Vector3.new(0, 25, 0), Vector3.new(0, -80, 0), groundScanParams)
+        if aheadRay then
+            return aheadRay.Position.Y
+        end
+
+        return spawnCFrame.Position.Y - HEIGHT_OFFSET
+    end
+
+    local initialSurfaceY = findStandingSurfaceY()
+    local initialPivotY = initialSurfaceY - lowestWheelLocalY
+    local spawnRotOnly = vehicleBasis - vehicleBasis.Position
+    vehicleBasis = CFrame.new(vehicleBasis.Position.X, initialPivotY, vehicleBasis.Position.Z) * spawnRotOnly
     local currentVehicleCFrame = vehicleBasis
 
     local beamSideOffsets = { -halfWidth * 0.58, halfWidth * 0.58 }
@@ -185,7 +273,7 @@ if success and objects and #objects > 0 then
         emitterPart.CanCollide = false
         emitterPart.CanQuery = false
         emitterPart.CastShadow = false
-        emitterPart.CFrame = CFrame.new(emitterWorldPos) * (vehicleBasis - vehicleBasis.Position)
+        emitterPart.CFrame = CFrame.new(emitterWorldPos) * spawnRotOnly
         emitterPart.Parent = model
 
         local spotLight = Instance.new("SpotLight")
@@ -222,7 +310,7 @@ if success and objects and #objects > 0 then
         hazardPart.CanCollide = false
         hazardPart.CanQuery = false
         hazardPart.CastShadow = false
-        hazardPart.CFrame = CFrame.new(rearWorldPos) * (vehicleBasis - vehicleBasis.Position) * rearRotOffset
+        hazardPart.CFrame = CFrame.new(rearWorldPos) * spawnRotOnly * rearRotOffset
         hazardPart.Parent = model
 
         local rearSpot = Instance.new("SpotLight")
@@ -278,16 +366,6 @@ if success and objects and #objects > 0 then
     cabinPointLight.Shadows = false
     cabinPointLight.Enabled = false
     cabinPointLight.Parent = cabinEmitter
-
-    local wheelsGroup = model:FindFirstChild("Wheels", true) or model:FindFirstChild("Wheels Group", true)
-    if not wheelsGroup then
-        for _, obj in ipairs(model:GetDescendants()) do
-            if string.find(string.lower(obj.Name), "wheel") then
-                wheelsGroup = obj
-                break
-            end
-        end
-    end
 
     local wheelAssemblies = {}
     local partToWheelAssembly = {}
@@ -548,6 +626,8 @@ if success and objects and #objects > 0 then
     local propellerAngle = 0
     local wheelSpinAngle = 0
     local currentSteerAngle = 0
+    local bodyPitch = 0
+    local bodyRoll = 0
 
     local function getPropellerRotationCFrame(angle)
         if propellerSpinAxis == "X" then
@@ -559,10 +639,10 @@ if success and objects and #objects > 0 then
     end
 
     local function updateAllCFrames()
-        local droppedVehicleCFrame = currentVehicleCFrame * CFrame.new(0, bodyOffset, 0)
+        local suspensionCFrame = currentVehicleCFrame * CFrame.new(0, bodyOffset, 0) * CFrame.Angles(bodyPitch, 0, bodyRoll)
         for _, part in ipairs(bodyParts) do
             if part and part.Parent and bodyRelCFrames[part] then
-                local baseCFrame = droppedVehicleCFrame * bodyRelCFrames[part]
+                local baseCFrame = suspensionCFrame * bodyRelCFrames[part]
                 if part == propellerPart then
                     part.CFrame = baseCFrame * getPropellerRotationCFrame(propellerAngle)
                 elseif spikeRelCFrames[part] then
@@ -576,7 +656,7 @@ if success and objects and #objects > 0 then
         for _, part in ipairs(spikeParts) do
             if part and part.Parent and spikeRelCFrames[part] and not bodyRelCFrames[part] then
                 local dist = spikeTargetOffsets[part] * spikeProgress
-                part.CFrame = (currentVehicleCFrame * spikeRelCFrames[part]) * CFrame.new(dist, 0, 0)
+                part.CFrame = (suspensionCFrame * spikeRelCFrames[part]) * CFrame.new(dist, 0, 0)
             end
         end
         for _, asm in ipairs(wheelAssemblies) do
@@ -590,6 +670,8 @@ if success and objects and #objects > 0 then
             end
         end
     end
+
+    updateAllCFrames()
 
     local bodyOffsetValue = Instance.new("NumberValue")
     bodyOffsetValue.Value = 0
@@ -1028,9 +1110,10 @@ if success and objects and #objects > 0 then
     local targetSpinSpeed = math.rad(180)
     local nextGustTime = tick() + 1.5
 
-    local rayParams = RaycastParams.new()
-    rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.FilterDescendantsInstances = { model, character }
+    local wheelbase = math.max(spanZ * 0.58, 9)
+    local maxSteerRad = math.rad(32)
+    local currentYawRate = 0
+    local currentForwardSpeed = 0
 
     local mainLoopConnection
     mainLoopConnection = RunService.RenderStepped:Connect(function(dt)
@@ -1040,6 +1123,8 @@ if success and objects and #objects > 0 then
             end
             return
         end
+
+        local clampedDt = math.min(dt, 0.05)
 
         if propellerPart and propellerPart.Parent then
             local now = tick()
@@ -1054,77 +1139,159 @@ if success and objects and #objects > 0 then
                 end
                 nextGustTime = now + (math.random(8, 32) / 10)
             end
-            local lerpAlpha = 1 - math.exp(-2.2 * dt)
+            local lerpAlpha = 1 - math.exp(-2.2 * clampedDt)
             currentSpinSpeed = currentSpinSpeed + (targetSpinSpeed - currentSpinSpeed) * lerpAlpha
-            propellerAngle = (propellerAngle + currentSpinSpeed * dt) % (math.pi * 2)
+            propellerAngle = (propellerAngle + currentSpinSpeed * clampedDt) % (math.pi * 2)
         end
 
-        local dtScale = math.clamp(dt * 60, 0.1, 3)
+        local prevSpeed = currentForwardSpeed
+        local canDrive = isDriverSeated and not isSpikeLowered and not isDropped
 
-        if isDriverSeated and not isSpikeLowered and not isDropped then
+        if canDrive then
             if stateRef.brake then
-                if stateRef.currentSpeed > 0 then
-                    stateRef.currentSpeed = math.max(0, stateRef.currentSpeed - (6.8 * dtScale))
-                elseif stateRef.currentSpeed < 0 then
-                    stateRef.currentSpeed = math.min(0, stateRef.currentSpeed + (6.8 * dtScale))
+                local brakeDecel = 58
+                if currentForwardSpeed > 0 then
+                    currentForwardSpeed = math.max(0, currentForwardSpeed - brakeDecel * clampedDt)
+                elseif currentForwardSpeed < 0 then
+                    currentForwardSpeed = math.min(0, currentForwardSpeed + brakeDecel * clampedDt)
                 end
             elseif stateRef.forward then
-                local fFactor = math.clamp(1 - (math.abs(stateRef.currentSpeed) / MAX_SPEED_MPH), 0.12, 1.0)
-                stateRef.currentSpeed = math.min(MAX_SPEED_MPH, stateRef.currentSpeed + (2.1 * fFactor * dtScale))
+                if currentForwardSpeed < -1 then
+                    currentForwardSpeed = math.min(0, currentForwardSpeed + 48 * clampedDt)
+                else
+                    local speedRatio = math.clamp(currentForwardSpeed / MAX_SPEED_MPH, 0, 1)
+                    local torqueCurve = 26 * (1 - 0.74 * (speedRatio ^ 1.35)) + 3.2
+                    currentForwardSpeed = math.min(MAX_SPEED_MPH, currentForwardSpeed + torqueCurve * clampedDt)
+                end
             elseif stateRef.reverse then
-                local rFactor = math.clamp(1 - (math.abs(stateRef.currentSpeed) / MAX_REVERSE_MPH), 0.25, 1.0)
-                stateRef.currentSpeed = math.max(-MAX_REVERSE_MPH, stateRef.currentSpeed - (1.4 * rFactor * dtScale))
+                if currentForwardSpeed > 1 then
+                    currentForwardSpeed = math.max(0, currentForwardSpeed - 52 * clampedDt)
+                else
+                    local revRatio = math.clamp(math.abs(currentForwardSpeed) / MAX_REVERSE_MPH, 0, 1)
+                    local revTorque = 20 * (1 - 0.7 * revRatio) + 3
+                    currentForwardSpeed = math.max(-MAX_REVERSE_MPH, currentForwardSpeed - revTorque * clampedDt)
+                end
             else
-                if stateRef.currentSpeed > 0 then
-                    stateRef.currentSpeed = math.max(0, stateRef.currentSpeed - (1.1 * dtScale))
-                elseif stateRef.currentSpeed < 0 then
-                    stateRef.currentSpeed = math.min(0, stateRef.currentSpeed + (1.1 * dtScale))
+                local coastDrag = 5.5 + 0.085 * math.abs(currentForwardSpeed)
+                if currentForwardSpeed > 0 then
+                    currentForwardSpeed = math.max(0, currentForwardSpeed - coastDrag * clampedDt)
+                elseif currentForwardSpeed < 0 then
+                    currentForwardSpeed = math.min(0, currentForwardSpeed + coastDrag * clampedDt)
                 end
             end
         else
-            if stateRef.currentSpeed > 0 then
-                stateRef.currentSpeed = math.max(0, stateRef.currentSpeed - (3.5 * dtScale))
-            elseif stateRef.currentSpeed < 0 then
-                stateRef.currentSpeed = math.min(0, stateRef.currentSpeed + (3.5 * dtScale))
+            local lockDrag = (isSpikeLowered or isDropped) and 65 or 18
+            if currentForwardSpeed > 0 then
+                currentForwardSpeed = math.max(0, currentForwardSpeed - lockDrag * clampedDt)
+            elseif currentForwardSpeed < 0 then
+                currentForwardSpeed = math.min(0, currentForwardSpeed + lockDrag * clampedDt)
             end
         end
 
+        stateRef.currentSpeed = currentForwardSpeed
+
+        local speedMphAbs = math.abs(currentForwardSpeed)
+        local speedSteerLimit = math.lerp(maxSteerRad, math.rad(13), math.clamp(speedMphAbs / MAX_SPEED_MPH, 0, 1))
         local targetSteer = 0
         if isDriverSeated then
             if stateRef.left then
-                targetSteer = math.rad(28)
+                targetSteer = speedSteerLimit
             elseif stateRef.right then
-                targetSteer = math.rad(-28)
+                targetSteer = -speedSteerLimit
             end
         end
-        local steerAlpha = 1 - math.exp(-10 * dt)
-        currentSteerAngle = currentSteerAngle + (targetSteer - currentSteerAngle) * steerAlpha
 
-        if math.abs(stateRef.currentSpeed) > 0.05 then
-            local studsPerSec = stateRef.currentSpeed * MPH_TO_STUDS
-            local moveDist = studsPerSec * dt
+        local steerResponseRate = (targetSteer == 0) and 8.5 or 6.0
+        currentSteerAngle = currentSteerAngle + (targetSteer - currentSteerAngle) * (1 - math.exp(-steerResponseRate * clampedDt))
 
-            local steerDir = (stateRef.currentSpeed >= 0) and 1 or -1
-            local speedTurnFactor = math.clamp(math.abs(stateRef.currentSpeed) / 14, 0.15, 1.0)
-            local yawDelta = (currentSteerAngle / math.rad(28)) * math.rad(72) * speedTurnFactor * steerDir * dt
+        local studsPerSec = currentForwardSpeed * MPH_TO_STUDS
+        local moveDist = studsPerSec * clampedDt
 
-            currentVehicleCFrame = currentVehicleCFrame * CFrame.Angles(0, yawDelta, 0) * CFrame.new(0, 0, -moveDist)
-
-            local rayOrigin = currentVehicleCFrame.Position + Vector3.new(0, 6, 0)
-            local rayResult = workspace:Raycast(rayOrigin, Vector3.new(0, -18, 0), rayParams)
-            if rayResult then
-                local groundY = rayResult.Position.Y + (vehicleBasis.Position.Y - (spawnCFrame.Position.Y - HEIGHT_OFFSET))
-                local pos = currentVehicleCFrame.Position
-                local rot = currentVehicleCFrame - pos
-                currentVehicleCFrame = CFrame.new(pos.X, pos.Y + (groundY - pos.Y) * math.clamp(15 * dt, 0, 1), pos.Z) * rot
+        local targetYawRate = 0
+        if math.abs(studsPerSec) > 0.15 then
+            local turnRadius = wheelbase / math.tan(math.max(math.abs(currentSteerAngle), 0.0001))
+            local steerSign = currentSteerAngle >= 0 and 1 or -1
+            if math.abs(currentSteerAngle) > 0.001 then
+                targetYawRate = (studsPerSec / turnRadius) * steerSign
             end
+        end
 
+        currentYawRate = currentYawRate + (targetYawRate - currentYawRate) * (1 - math.exp(-11 * clampedDt))
+        local yawDelta = currentYawRate * clampedDt
+
+        currentVehicleCFrame = currentVehicleCFrame * CFrame.Angles(0, yawDelta, 0) * CFrame.new(0, 0, -moveDist)
+
+        local curChar = player.Character
+        if curChar then
+            groundScanParams.FilterDescendantsInstances = { model, curChar }
+        end
+
+        local sampleOffsets = {
+            Vector3.new(0, 0, 0),
+            Vector3.new(-halfWidth * 0.7, 0, -spanZ * 0.35),
+            Vector3.new(halfWidth * 0.7, 0, -spanZ * 0.35),
+            Vector3.new(-halfWidth * 0.7, 0, spanZ * 0.35),
+            Vector3.new(halfWidth * 0.7, 0, spanZ * 0.35)
+        }
+
+        local hitCount = 0
+        local sumGroundY = 0
+        local frontLeftY, frontRightY, rearLeftY, rearRightY = nil, nil, nil, nil
+
+        for idx, offset in ipairs(sampleOffsets) do
+            local sampleWorld = currentVehicleCFrame:PointToWorldSpace(offset)
+            local rayRes = workspace:Raycast(sampleWorld + Vector3.new(0, 12, 0), Vector3.new(0, -35, 0), groundScanParams)
+            if rayRes then
+                hitCount = hitCount + 1
+                sumGroundY = sumGroundY + rayRes.Position.Y
+                if idx == 2 then frontLeftY = rayRes.Position.Y
+                elseif idx == 3 then frontRightY = rayRes.Position.Y
+                elseif idx == 4 then rearLeftY = rayRes.Position.Y
+                elseif idx == 5 then rearRightY = rayRes.Position.Y end
+            end
+        end
+
+        local targetSurfaceY = nil
+        if hitCount > 0 then
+            targetSurfaceY = sumGroundY / hitCount
+        else
+            targetSurfaceY = findStandingSurfaceY()
+        end
+
+        local targetPivotY = targetSurfaceY - lowestWheelLocalY
+        local pos = currentVehicleCFrame.Position
+        local nextY = pos.Y + (targetPivotY - pos.Y) * (1 - math.exp(-22 * clampedDt))
+
+        local terrainPitch = 0
+        local terrainRoll = 0
+        if frontLeftY and frontRightY and rearLeftY and rearRightY then
+            local avgFront = (frontLeftY + frontRightY) * 0.5
+            local avgRear = (rearLeftY + rearRightY) * 0.5
+            local avgLeft = (frontLeftY + rearLeftY) * 0.5
+            local avgRight = (frontRightY + rearRightY) * 0.5
+            terrainPitch = math.clamp(math.atan2(avgFront - avgRear, spanZ * 0.7), math.rad(-25), math.rad(25))
+            terrainRoll = math.clamp(math.atan2(avgRight - avgLeft, halfWidth * 1.4), math.rad(-25), math.rad(25))
+        end
+
+        local _, currentYaw, _ = currentVehicleCFrame:ToEulerAnglesYXZ()
+        local smoothedRot = CFrame.fromEulerAnglesYXZ(terrainPitch, currentYaw, terrainRoll)
+        currentVehicleCFrame = CFrame.new(pos.X, nextY, pos.Z) * smoothedRot
+
+        local accelMphPerSec = (currentForwardSpeed - prevSpeed) / math.max(clampedDt, 0.001)
+        local targetBodyPitch = math.clamp(-accelMphPerSec * 0.00045, math.rad(-2.2), math.rad(2.2))
+        local lateralG = (studsPerSec * currentYawRate) / 32.2
+        local targetBodyRoll = math.clamp(-lateralG * 0.018, math.rad(-3.5), math.rad(3.5))
+
+        bodyPitch = bodyPitch + (targetBodyPitch - bodyPitch) * (1 - math.exp(-8 * clampedDt))
+        bodyRoll = bodyRoll + (targetBodyRoll - bodyRoll) * (1 - math.exp(-8 * clampedDt))
+
+        if math.abs(moveDist) > 0.0001 then
             local avgRadius = (#wheelAssemblies > 0 and wheelAssemblies[1].radius) or 1.8
             wheelSpinAngle = (wheelSpinAngle + (moveDist / avgRadius)) % (math.pi * 2)
         end
 
         if speedLabel and speedLabel.Parent then
-            speedLabel.Text = string.format("%03d", math.abs(math.floor(stateRef.currentSpeed + 0.5)))
+            speedLabel.Text = string.format("%03d", math.abs(math.floor(currentForwardSpeed + 0.5)))
         end
 
         updateAllCFrames()
