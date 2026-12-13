@@ -38,11 +38,6 @@ pcall(function()
     RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 end)
 
-if _G.MSFSR_CabinMuffleGroup and _G.MSFSR_CabinMuffleGroup.Parent then
-    _G.MSFSR_CabinMuffleGroup:Destroy()
-end
-_G.MSFSR_CabinMuffleGroup = nil
-
 if _G.MSFSR_ActiveVehicle and _G.MSFSR_ActiveVehicle.Parent then
     _G.MSFSR_ActiveVehicle:Destroy()
 end
