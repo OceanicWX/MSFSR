@@ -558,7 +558,8 @@ if success and objects and #objects > 0 then
                 spikeTargetOffsets[part] = SPIKE_DROP_DISTANCE * sign
             end
         end
-    end    local activeSeatedSeat = nil
+    end
+    local activeSeatedSeat = nil
     local isDriverSeated = false
     local activePlayerWeld = nil
     local activeJumpConnection = nil
@@ -702,6 +703,10 @@ if success and objects and #objects > 0 then
         return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.25
     end
 
+    local function shouldMuffleCabinAudio()
+        return (activeSeatedSeat ~= nil) and isCameraInFirstPerson()
+    end
+
     local engineEnabled = true
     local engineIconBtn = nil
     local engineStartupSound = nil
@@ -802,7 +807,7 @@ if success and objects and #objects > 0 then
         isDriverSeated = false
         setCruiseControl(false, 0)
         setDriveGuiVisible(false)
-        setCabinMuffleState(isCameraInFirstPerson())
+        setCabinMuffleState(false)
         stopEngineAudio()
 
         if activePlayerWeld and activePlayerWeld.Parent then
@@ -843,7 +848,7 @@ if success and objects and #objects > 0 then
             isDriverSeated = isDriver
             setCruiseControl(false, 0)
             setDriveGuiVisible(isDriver)
-            setCabinMuffleState(isCameraInFirstPerson())
+            setCabinMuffleState(shouldMuffleCabinAudio())
 
             if isDriver and engineEnabled then
                 startEngineAudio()
@@ -1755,10 +1760,10 @@ if success and objects and #objects > 0 then
         end
 
         local clampedDt = math.min(dt, 0.05)
-        local inFirstPerson = isCameraInFirstPerson()
-        setCabinMuffleState(inFirstPerson)
+        local shouldMuffleNow = shouldMuffleCabinAudio()
+        setCabinMuffleState(shouldMuffleNow)
 
-        if inFirstPerson then
+        if shouldMuffleNow then
             local now = tick()
             if now - lastFullSoundScan >= 1.5 then
                 lastFullSoundScan = now
