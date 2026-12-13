@@ -589,17 +589,7 @@ if success and objects and #objects > 0 then
     local trackedSoundConns = {}
     local isMuffledActive = false
 
-    local muffleContainers = {
-        workspace,
-        game:GetService("ReplicatedStorage"),
-        SoundService,
-        game:GetService("Lighting"),
-        game:GetService("ReplicatedFirst"),
-        player:FindFirstChild("PlayerGui"),
-        player:FindFirstChild("PlayerScripts")
-    }
-
-    local function hookSoundForMuffle(snd)
+    local function applyMuffleToSound(snd)
         if not snd or not snd:IsA("Sound") then return end
         if snd:GetAttribute("MSFSR_VehicleAudio") then return end
         if trackedWorldSounds[snd] == nil then
@@ -610,22 +600,40 @@ if success and objects and #objects > 0 then
         end
     end
 
-    for _, container in ipairs(muffleContainers) do
-        if container then
-            for _, desc in ipairs(container:GetDescendants()) do
-                if desc:IsA("Sound") then
-                    hookSoundForMuffle(desc)
-                end
+    local function scanAllGameSounds()
+        for _, inst in ipairs(game:GetDescendants()) do
+            if inst:IsA("Sound") then
+                applyMuffleToSound(inst)
             end
-            local conn = container.DescendantAdded:Connect(function(desc)
+        end
+    end
+
+    scanAllGameSounds()
+
+    local muffleRoots = {
+        workspace,
+        game:GetService("ReplicatedStorage"),
+        SoundService,
+        game:GetService("Lighting"),
+        game:GetService("ReplicatedFirst"),
+        game:GetService("StarterGui"),
+        game:GetService("StarterPack"),
+        game:GetService("StarterPlayer"),
+        player
+    }
+
+    for _, root in ipairs(muffleRoots) do
+        if root then
+            local conn = root.DescendantAdded:Connect(function(desc)
                 if desc:IsA("Sound") then
-                    hookSoundForMuffle(desc)
+                    applyMuffleToSound(desc)
                 end
             end)
             table.insert(trackedSoundConns, conn)
         end
     end
 
+    local lastFullSoundScan = 0
     local muffleTween = nil
     local muffleVolTween = nil
     local engineStartupSound = nil
@@ -641,33 +649,25 @@ if success and objects and #objects > 0 then
         if muffleVolTween then muffleVolTween:Cancel() end
 
         if shouldMuffle then
-            for _, container in ipairs(muffleContainers) do
-                if container then
-                    for _, desc in ipairs(container:GetDescendants()) do
-                        if desc:IsA("Sound") then
-                            hookSoundForMuffle(desc)
-                        end
-                    end
-                end
-            end
+            scanAllGameSounds()
             cabinLowpass.Enabled = true
-            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                HighGain = -32,
-                MidGain = -15,
-                LowGain = 4.5
+            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                HighGain = -48,
+                MidGain = -24,
+                LowGain = 5.5
             })
-            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                Volume = 0.34
+            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Volume = 0.24
             })
             muffleTween:Play()
             muffleVolTween:Play()
         else
-            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 HighGain = 0,
                 MidGain = 0,
                 LowGain = 0
             })
-            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 Volume = 1
             })
             muffleTween.Completed:Connect(function(st)
@@ -689,11 +689,18 @@ if success and objects and #objects > 0 then
         local cam = workspace.CurrentCamera
         if not cam then return false end
         local curChar = player.Character
-        local head = curChar and curChar:FindFirstChild("Head")
-        if head then
-            return (cam.CFrame.Position - head.Position).Magnitude < 1.35
+        if curChar then
+            local head = curChar:FindFirstChild("Head")
+            if head then
+                if head.LocalTransparencyModifier > 0.45 then
+                    return true
+                end
+                if (cam.CFrame.Position - head.Position).Magnitude < 1.85 then
+                    return true
+                end
+            end
         end
-        return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.15
+        return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.35
     end
 
     local function stopEngineAudio()
@@ -740,7 +747,7 @@ if success and objects and #objects > 0 then
                 engineIdleSound.TimePosition = 0
                 engineIdleSound:Play()
                 TweenService:Create(engineIdleSound, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Volume = 4.5
+                    Volume = 2.6
                 }):Play()
             end
         end)
@@ -894,7 +901,7 @@ if success and objects and #objects > 0 then
     engineStartupSound = Instance.new("Sound")
     engineStartupSound.Name = "EngineStartupSound"
     engineStartupSound.SoundId = "rbxassetid://" .. tostring(ENGINE_STARTUP_SOUND_ID)
-    engineStartupSound.Volume = 2.2
+    engineStartupSound.Volume = 1.6
     engineStartupSound.Looped = false
     engineStartupSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineStartupSound.Parent = soundParent
@@ -902,7 +909,7 @@ if success and objects and #objects > 0 then
     engineIdleSound = Instance.new("Sound")
     engineIdleSound.Name = "EngineIdleSound"
     engineIdleSound.SoundId = "rbxassetid://" .. tostring(ENGINE_IDLE_SOUND_ID)
-    engineIdleSound.Volume = 4.5
+    engineIdleSound.Volume = 2.6
     engineIdleSound.Looped = true
     engineIdleSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineIdleSound.Parent = soundParent
@@ -1078,6 +1085,8 @@ if success and objects and #objects > 0 then
         if isDropped then
             airbagDriveUnlockTime = 0
             haltVehicleImmediately()
+        else
+            airbagDriveUnlockTime = tick() + 3.0
         end
         updateDeployVisuals()
         if currentBodyTween then
@@ -1117,7 +1126,6 @@ if success and objects and #objects > 0 then
                 if playbackState == Enum.PlaybackState.Completed and bodyActionToken == token then
                     isAirbagAnimating = false
                     if not isDropped then
-                        airbagDriveUnlockTime = tick() + 3.0
                         bounceVelY = 1.45
                         rockPitchVel = rockPitchVel + 0.08
                     end
@@ -1722,7 +1730,16 @@ if success and objects and #objects > 0 then
         end
 
         local clampedDt = math.min(dt, 0.05)
-        setCabinMuffleState(isCameraInFirstPerson())
+        local inFirstPerson = isCameraInFirstPerson()
+        setCabinMuffleState(inFirstPerson)
+
+        if inFirstPerson then
+            local now = tick()
+            if now - lastFullSoundScan >= 0.35 then
+                lastFullSoundScan = now
+                scanAllGameSounds()
+            end
+        end
 
         if propellerPart and propellerPart.Parent then
             local now = tick()
@@ -1814,7 +1831,7 @@ if success and objects and #objects > 0 then
             local rpmRate = (targetRpm > currentEngineRpm) and 4.5 or 2.8
             currentEngineRpm = currentEngineRpm + (targetRpm - currentEngineRpm) * (1 - math.exp(-rpmRate * clampedDt))
             engineIdleSound.PlaybackSpeed = 0.82 + (currentEngineRpm * 0.98)
-            engineIdleSound.Volume = 4.2 + (currentEngineRpm * 2.0)
+            engineIdleSound.Volume = 2.4 + (currentEngineRpm * 1.2)
         end
 
         if math.abs(prevSpeed) > 1.5 then
