@@ -16,7 +16,7 @@ local SOUND_ID = 4772620521
 local SPIKE_DOWN_SOUND_ID = 138753978132570
 local SPIKE_UP_SOUND_ID = 120725799829177
 local ENGINE_STARTUP_SOUND_ID = 617498887
-local ENGINE_IDLE_SOUND_ID = 76759290191202
+local ENGINE_IDLE_SOUND_ID = 76759290191201
 local SPAWN_DISTANCE = 15
 local HEIGHT_OFFSET = 0.8
 local DROP_DEPTH = 0.5
@@ -740,10 +740,26 @@ if success and objects and #objects > 0 then
                 engineIdleSound.TimePosition = 0
                 engineIdleSound:Play()
                 TweenService:Create(engineIdleSound, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Volume = 2.4
+                    Volume = 4.5
                 }):Play()
             end
         end)
+    end
+
+    local cruiseControlActive = false
+    local cruiseTargetSpeed = 0
+    local cruiseIconBtn = nil
+
+    local function updateCruiseVisuals()
+        if cruiseIconBtn and cruiseIconBtn.Parent then
+            cruiseIconBtn.BackgroundColor3 = cruiseControlActive and Color3.fromRGB(42, 155, 95) or Color3.fromRGB(32, 34, 40)
+        end
+    end
+
+    local function setCruiseControl(enabled, targetSpd)
+        cruiseControlActive = enabled
+        cruiseTargetSpeed = enabled and (targetSpd or 0) or 0
+        updateCruiseVisuals()
     end
 
     local function exitCustomSeat(seatPart)
@@ -751,6 +767,7 @@ if success and objects and #objects > 0 then
         local exitingSeat = seatPart or activeSeatedSeat
         activeSeatedSeat = nil
         isDriverSeated = false
+        setCruiseControl(false, 0)
         setDriveGuiVisible(false)
         setCabinMuffleState(isCameraInFirstPerson())
         stopEngineAudio()
@@ -791,6 +808,7 @@ if success and objects and #objects > 0 then
         if curRoot and curHum and curHum.Health > 0 then
             activeSeatedSeat = seatPart
             isDriverSeated = isDriver
+            setCruiseControl(false, 0)
             setDriveGuiVisible(isDriver)
             setCabinMuffleState(isCameraInFirstPerson())
 
@@ -876,7 +894,7 @@ if success and objects and #objects > 0 then
     engineStartupSound = Instance.new("Sound")
     engineStartupSound.Name = "EngineStartupSound"
     engineStartupSound.SoundId = "rbxassetid://" .. tostring(ENGINE_STARTUP_SOUND_ID)
-    engineStartupSound.Volume = 1.6
+    engineStartupSound.Volume = 2.2
     engineStartupSound.Looped = false
     engineStartupSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineStartupSound.Parent = soundParent
@@ -884,7 +902,7 @@ if success and objects and #objects > 0 then
     engineIdleSound = Instance.new("Sound")
     engineIdleSound.Name = "EngineIdleSound"
     engineIdleSound.SoundId = "rbxassetid://" .. tostring(ENGINE_IDLE_SOUND_ID)
-    engineIdleSound.Volume = 2.4
+    engineIdleSound.Volume = 4.5
     engineIdleSound.Looped = true
     engineIdleSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineIdleSound.Parent = soundParent
@@ -929,12 +947,45 @@ if success and objects and #objects > 0 then
             local impulse = math.clamp(speedBeforeHalt / MAX_SPEED_MPH, -1, 1)
             rockPitchVel = rockPitchVel - impulse * 0.42
         end
+        setCruiseControl(false, 0)
         currentForwardSpeed = 0
         currentYawRate = 0
         stateRef.currentSpeed = 0
         stateRef.forward = false
         stateRef.reverse = false
         stateRef.brake = false
+    end
+
+    local isDropped = false
+    local isSpikeLowered = false
+    local isAirbagAnimating = false
+    local isSpikeAnimating = false
+    local airbagDriveUnlockTime = 0
+
+    local function isDriveBlocked()
+        if isDropped or isSpikeLowered then
+            return true
+        end
+        if isAirbagAnimating or isSpikeAnimating then
+            return true
+        end
+        if spikeProgress > 0.001 or math.abs(bodyOffset) > 0.001 then
+            return true
+        end
+        if tick() < airbagDriveUnlockTime then
+            return true
+        end
+        return false
+    end
+
+    local function toggleCruiseControl()
+        if cruiseControlActive then
+            setCruiseControl(false, 0)
+        else
+            if isDriverSeated and not isDriveBlocked() and math.abs(currentForwardSpeed) >= 1 then
+                setCruiseControl(true, currentForwardSpeed)
+            end
+        end
     end
 
     local function getPropellerRotationCFrame(angle)
@@ -999,8 +1050,6 @@ if success and objects and #objects > 0 then
         updateAllCFrames()
     end)
 
-    local isDropped = false
-    local isSpikeLowered = false
     local autoDeploySequenceToken = 0
     local bodyActionToken = 0
     local currentBodyTween = nil
@@ -1025,7 +1074,9 @@ if success and objects and #objects > 0 then
             return
         end
         isDropped = targetDropped
+        isAirbagAnimating = true
         if isDropped then
+            airbagDriveUnlockTime = 0
             haltVehicleImmediately()
         end
         updateDeployVisuals()
@@ -1043,15 +1094,14 @@ if success and objects and #objects > 0 then
         task.spawn(function()
             if not airSound.IsLoaded or airSound.TimeLength <= 0.15 then
                 local waitStart = tick()
-                while (not airSound.IsLoaded or airSound.TimeLength <= 0.15) and tick() - waitStart < 2.5 do
+                while (not airSound.IsLoaded or airSound.TimeLength <= 0.15) and tick() - waitStart < 3.0 do
                     task.wait(0.05)
                 end
             end
             if bodyActionToken ~= token then return end
 
             local soundLen = (airSound.IsLoaded and airSound.TimeLength > 0.15) and airSound.TimeLength or FALLBACK_DROP_DURATION
-            local baseDuration = math.max(soundLen, 0.9)
-            local duration = isDropped and baseDuration or (baseDuration * RAISE_MULTIPLIER)
+            local duration = isDropped and soundLen or (soundLen * RAISE_MULTIPLIER)
             local targetOffset = isDropped and -DROP_DEPTH or 0
 
             airSound:Stop()
@@ -1065,7 +1115,9 @@ if success and objects and #objects > 0 then
             currentBodyTween = TweenService:Create(bodyOffsetValue, tweenInfo, { Value = targetOffset })
             bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
                 if playbackState == Enum.PlaybackState.Completed and bodyActionToken == token then
+                    isAirbagAnimating = false
                     if not isDropped then
+                        airbagDriveUnlockTime = tick() + 3.0
                         bounceVelY = 1.45
                         rockPitchVel = rockPitchVel + 0.08
                     end
@@ -1101,9 +1153,8 @@ if success and objects and #objects > 0 then
             return
         end
         isSpikeLowered = targetLowered
-        if isSpikeLowered then
-            haltVehicleImmediately()
-        end
+        isSpikeAnimating = true
+        haltVehicleImmediately()
         updateSpikesVisuals()
         if currentSpikeTween then
             currentSpikeTween:Cancel()
@@ -1125,14 +1176,13 @@ if success and objects and #objects > 0 then
         task.spawn(function()
             if not activeSound.IsLoaded or activeSound.TimeLength <= 0.15 then
                 local waitStart = tick()
-                while (not activeSound.IsLoaded or activeSound.TimeLength <= 0.15) and tick() - waitStart < 3.0 do
+                while (not activeSound.IsLoaded or activeSound.TimeLength <= 0.15) and tick() - waitStart < 3.5 do
                     task.wait(0.05)
                 end
             end
             if spikeActionToken ~= token then return end
 
-            local soundLen = (activeSound.IsLoaded and activeSound.TimeLength > 0.15) and activeSound.TimeLength or fallbackDur
-            local duration = math.max(soundLen, 1.4)
+            local duration = (activeSound.IsLoaded and activeSound.TimeLength > 0.15) and activeSound.TimeLength or fallbackDur
 
             activeSound.PlaybackSpeed = 1
             activeSound.TimePosition = 0
@@ -1141,8 +1191,11 @@ if success and objects and #objects > 0 then
             local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
             currentSpikeTween = TweenService:Create(spikeProgressValue, tweenInfo, { Value = targetProgress })
             spikeTweenCompleteConn = currentSpikeTween.Completed:Connect(function(playbackState)
-                if playbackState == Enum.PlaybackState.Completed and spikeActionToken == token and onFinished then
-                    onFinished()
+                if playbackState == Enum.PlaybackState.Completed and spikeActionToken == token then
+                    isSpikeAnimating = false
+                    if onFinished then
+                        onFinished()
+                    end
                 end
             end)
             currentSpikeTween:Play()
@@ -1424,6 +1477,7 @@ if success and objects and #objects > 0 then
     spikeIconBtn = createDashIconBtn("SpikeIconBtn", "SPK", 42, toggleSpikes)
     lightsIconBtn = createDashIconBtn("LightsIconBtn", "LGT", 74, cycleLights)
     cabinIconBtn = createDashIconBtn("CabinIconBtn", "CAB", 106, toggleCabinLight)
+    cruiseIconBtn = createDashIconBtn("CruiseIconBtn", "CRS", 138, toggleCruiseControl)
     createDashIconBtn("EjectIconBtn", "EXIT", 232, function()
         if activeSeatedSeat then
             exitCustomSeat(activeSeatedSeat)
@@ -1584,6 +1638,9 @@ if success and objects and #objects > 0 then
         btn.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 stateRef[stateKey] = true
+                if cruiseControlActive and (stateKey == "forward" or stateKey == "reverse" or stateKey == "brake") then
+                    setCruiseControl(false, 0)
+                end
                 btn.BackgroundColor3 = Color3.fromRGB(45, 50, 60)
             end
         end)
@@ -1605,14 +1662,23 @@ if success and objects and #objects > 0 then
         if gameProcessed or not driveScreenGui.Enabled then return end
         if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up then
             stateRef.forward = true
+            if cruiseControlActive then
+                setCruiseControl(false, 0)
+            end
         elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down then
             stateRef.reverse = true
+            if cruiseControlActive then
+                setCruiseControl(false, 0)
+            end
         elseif input.KeyCode == Enum.KeyCode.A or input.KeyCode == Enum.KeyCode.Left then
             stateRef.left = true
         elseif input.KeyCode == Enum.KeyCode.D or input.KeyCode == Enum.KeyCode.Right then
             stateRef.right = true
         elseif input.KeyCode == Enum.KeyCode.Space then
             stateRef.brake = true
+            if cruiseControlActive then
+                setCruiseControl(false, 0)
+            end
         end
     end)
 
@@ -1678,10 +1744,10 @@ if success and objects and #objects > 0 then
         end
 
         local prevSpeed = currentForwardSpeed
-        local isDeployed = isSpikeLowered or isDropped
-        local canDrive = isDriverSeated and not isDeployed
+        local blockedDrive = isDriveBlocked()
+        local canDrive = isDriverSeated and not blockedDrive
 
-        if isDeployed then
+        if blockedDrive then
             currentForwardSpeed = 0
             currentYawRate = 0
         elseif canDrive then
@@ -1708,6 +1774,18 @@ if success and objects and #objects > 0 then
                     local revTorque = 20 * (1 - 0.7 * revRatio) + 3
                     currentForwardSpeed = math.max(-MAX_REVERSE_MPH, currentForwardSpeed - revTorque * clampedDt)
                 end
+            elseif cruiseControlActive then
+                local speedError = cruiseTargetSpeed - currentForwardSpeed
+                if math.abs(speedError) <= 0.15 then
+                    currentForwardSpeed = cruiseTargetSpeed
+                elseif speedError > 0 then
+                    local speedRatio = math.clamp(math.abs(currentForwardSpeed) / MAX_SPEED_MPH, 0, 1)
+                    local torqueCurve = 26 * (1 - 0.74 * (speedRatio ^ 1.35)) + 3.2
+                    currentForwardSpeed = math.min(cruiseTargetSpeed, currentForwardSpeed + torqueCurve * clampedDt)
+                else
+                    local coastDrag = 5.5 + 0.085 * math.abs(currentForwardSpeed)
+                    currentForwardSpeed = math.max(cruiseTargetSpeed, currentForwardSpeed - coastDrag * clampedDt)
+                end
             else
                 local coastDrag = 5.5 + 0.085 * math.abs(currentForwardSpeed)
                 if currentForwardSpeed > 0 then
@@ -1731,12 +1809,12 @@ if success and objects and #objects > 0 then
             local speedNorm = math.clamp(math.abs(currentForwardSpeed) / MAX_SPEED_MPH, 0, 1)
             local gearScaled = (speedNorm * 3.4) % 1
             local baseRpm = 0.12 + (speedNorm * 0.55) + (gearScaled * 0.25 * math.min(1, speedNorm * 4))
-            local throttleRev = (stateRef.forward or stateRef.reverse) and 0.18 or 0
+            local throttleRev = (stateRef.forward or stateRef.reverse or cruiseControlActive) and 0.18 or 0
             local targetRpm = math.clamp(baseRpm + throttleRev, 0, 1.15)
             local rpmRate = (targetRpm > currentEngineRpm) and 4.5 or 2.8
             currentEngineRpm = currentEngineRpm + (targetRpm - currentEngineRpm) * (1 - math.exp(-rpmRate * clampedDt))
             engineIdleSound.PlaybackSpeed = 0.82 + (currentEngineRpm * 0.98)
-            engineIdleSound.Volume = 2.1 + (currentEngineRpm * 1.1)
+            engineIdleSound.Volume = 4.2 + (currentEngineRpm * 2.0)
         end
 
         if math.abs(prevSpeed) > 1.5 then
@@ -1752,7 +1830,7 @@ if success and objects and #objects > 0 then
         local highSpeedFactor = math.clamp((speedMphAbs - 15) / (MAX_SPEED_MPH - 15), 0, 1)
         local speedSteerLimit = math.lerp(maxSteerRad, math.rad(11), highSpeedFactor ^ 0.85)
         local targetSteer = 0
-        if isDriverSeated and not isDeployed then
+        if canDrive then
             if stateRef.left then
                 targetSteer = speedSteerLimit
             elseif stateRef.right then
@@ -1767,7 +1845,7 @@ if success and objects and #objects > 0 then
         local moveDist = studsPerSec * clampedDt
 
         local targetYawRate = 0
-        if not isDeployed and math.abs(studsPerSec) > 0.12 then
+        if not blockedDrive and math.abs(studsPerSec) > 0.12 then
             local understeerFactor = 1 + (0.00028 * (speedMphAbs ^ 2))
             local effectiveWheelbase = wheelbase * understeerFactor
             local steerSin = math.sin(currentSteerAngle)
@@ -1778,7 +1856,7 @@ if success and objects and #objects > 0 then
 
         local tireGripResponse = math.lerp(10.5, 6.2, highSpeedFactor)
         currentYawRate = currentYawRate + (targetYawRate - currentYawRate) * (1 - math.exp(-tireGripResponse * clampedDt))
-        local yawDelta = isDeployed and 0 or (currentYawRate * clampedDt)
+        local yawDelta = blockedDrive and 0 or (currentYawRate * clampedDt)
 
         local targetSlip = math.clamp(-currentYawRate * highSpeedFactor * 0.09, math.rad(-7), math.rad(7))
         slipAngle = slipAngle + (targetSlip - slipAngle) * (1 - math.exp(-8 * clampedDt))
