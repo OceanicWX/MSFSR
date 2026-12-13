@@ -745,12 +745,14 @@ if success and objects and #objects > 0 then
 
     local function hideExternalGuiObject(guiObj)
         if not guiObj or guiObj == driveScreenGui then return end
-        if guiObj:IsA("LayerCollector") then
-            if savedExternalGuis[guiObj] == nil then
-                savedExternalGuis[guiObj] = guiObj.Enabled
+        pcall(function()
+            if guiObj:IsA("LayerCollector") then
+                if savedExternalGuis[guiObj] == nil then
+                    savedExternalGuis[guiObj] = guiObj.Enabled
+                end
+                guiObj.Enabled = false
             end
-            guiObj.Enabled = false
-        end
+        end)
     end
 
     local function setAllGuiHidden(hidden)
@@ -764,18 +766,23 @@ if success and objects and #objects > 0 then
 
         if hidden then
             local pGui = player:FindFirstChild("PlayerGui")
-            for _, container in ipairs({ CoreGui, pGui }) do
+            local hiddenUi = (type(gethui) == "function") and gethui() or nil
+            for _, container in ipairs({ CoreGui, pGui, hiddenUi }) do
                 if container then
-                    for _, child in ipairs(container:GetChildren()) do
-                        hideExternalGuiObject(child)
-                    end
+                    pcall(function()
+                        for _, child in ipairs(container:GetChildren()) do
+                            hideExternalGuiObject(child)
+                        end
+                    end)
                 end
             end
             if not externalGuiConn1 then
-                externalGuiConn1 = CoreGui.ChildAdded:Connect(function(child)
-                    if isGuiHidden then
-                        hideExternalGuiObject(child)
-                    end
+                pcall(function()
+                    externalGuiConn1 = CoreGui.ChildAdded:Connect(function(child)
+                        if isGuiHidden then
+                            hideExternalGuiObject(child)
+                        end
+                    end)
                 end)
             end
             if pGui and not externalGuiConn2 then
@@ -795,9 +802,11 @@ if success and objects and #objects > 0 then
                 externalGuiConn2 = nil
             end
             for guiObj, wasEnabled in pairs(savedExternalGuis) do
-                if guiObj and guiObj.Parent and guiObj:IsA("LayerCollector") then
-                    guiObj.Enabled = wasEnabled
-                end
+                pcall(function()
+                    if guiObj and guiObj.Parent and guiObj:IsA("LayerCollector") then
+                        guiObj.Enabled = wasEnabled
+                    end
+                end)
             end
             table.clear(savedExternalGuis)
         end
@@ -1374,10 +1383,18 @@ if success and objects and #objects > 0 then
         end
     end
 
-    local guiParent = pcall(function() return CoreGui.Name end) and CoreGui or player:WaitForChild("PlayerGui")
-    for _, child in ipairs(guiParent:GetChildren()) do
-        if child:IsA("ScreenGui") and (child.Name:find("Dominator") or child.Name == "TwistedInterceptorHUD" or child.Name == "BodyDropTunerGui" or child.Name == "SpikeTunerGui") then
-            child:Destroy()
+    local pGui = player:WaitForChild("PlayerGui")
+    local guiParent = (type(gethui) == "function" and gethui()) or (pcall(function() return CoreGui.Name end) and CoreGui) or pGui
+
+    for _, container in ipairs({ guiParent, pGui, CoreGui }) do
+        if container then
+            pcall(function()
+                for _, child in ipairs(container:GetChildren()) do
+                    if child:IsA("ScreenGui") and (child.Name:find("Dominator") or child.Name == "TwistedInterceptorHUD" or child.Name == "BodyDropTunerGui" or child.Name == "SpikeTunerGui") then
+                        child:Destroy()
+                    end
+                end
+            end)
         end
     end
 
