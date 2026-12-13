@@ -20,10 +20,11 @@ local ENGINE_IDLE_SOUND_ID = 76759290191202
 local SPAWN_DISTANCE = 15
 local HEIGHT_OFFSET = 0.8
 local DROP_DEPTH = 0.5
-local FALLBACK_DROP_DURATION = 1.2
+local FALLBACK_DROP_DURATION = 1.6
 local RAISE_MULTIPLIER = 1.6
 local SPIKE_DROP_DISTANCE = 5.3
-local FALLBACK_SPIKE_DURATION = 0.8
+local FALLBACK_SPIKE_DOWN_DURATION = 2.4
+local FALLBACK_SPIKE_UP_DURATION = 2.2
 local MAX_SPEED_MPH = 110
 local MAX_REVERSE_MPH = 35
 local MPH_TO_STUDS = 1.4667
@@ -585,30 +586,45 @@ if success and objects and #objects > 0 then
     cabinLowpass.Parent = cabinMuffleGroup
 
     local trackedWorldSounds = {}
-    local trackedSoundConn = nil
+    local trackedSoundConns = {}
+    local isMuffledActive = false
+
+    local muffleContainers = {
+        workspace,
+        game:GetService("ReplicatedStorage"),
+        SoundService,
+        game:GetService("Lighting"),
+        game:GetService("ReplicatedFirst"),
+        player:FindFirstChild("PlayerGui"),
+        player:FindFirstChild("PlayerScripts")
+    }
 
     local function hookSoundForMuffle(snd)
-        if not snd:IsA("Sound") then return end
+        if not snd or not snd:IsA("Sound") then return end
         if snd:GetAttribute("MSFSR_VehicleAudio") then return end
         if trackedWorldSounds[snd] == nil then
             trackedWorldSounds[snd] = snd.SoundGroup
         end
-        if activeSeatedSeat then
+        if isMuffledActive and snd.SoundGroup ~= cabinMuffleGroup then
             snd.SoundGroup = cabinMuffleGroup
         end
     end
 
-    for _, desc in ipairs(workspace:GetDescendants()) do
-        if desc:IsA("Sound") then
-            hookSoundForMuffle(desc)
+    for _, container in ipairs(muffleContainers) do
+        if container then
+            for _, desc in ipairs(container:GetDescendants()) do
+                if desc:IsA("Sound") then
+                    hookSoundForMuffle(desc)
+                end
+            end
+            local conn = container.DescendantAdded:Connect(function(desc)
+                if desc:IsA("Sound") then
+                    hookSoundForMuffle(desc)
+                end
+            end)
+            table.insert(trackedSoundConns, conn)
         end
     end
-
-    trackedSoundConn = workspace.DescendantAdded:Connect(function(desc)
-        if desc:IsA("Sound") then
-            hookSoundForMuffle(desc)
-        end
-    end)
 
     local muffleTween = nil
     local muffleVolTween = nil
@@ -617,38 +633,45 @@ if success and objects and #objects > 0 then
     local engineSequenceToken = 0
     local currentEngineRpm = 0
 
-    local function setCabinMuffleState(seated)
+    local function setCabinMuffleState(shouldMuffle)
+        if isMuffledActive == shouldMuffle then return end
+        isMuffledActive = shouldMuffle
+
         if muffleTween then muffleTween:Cancel() end
         if muffleVolTween then muffleVolTween:Cancel() end
 
-        if seated then
-            for _, desc in ipairs(workspace:GetDescendants()) do
-                if desc:IsA("Sound") then
-                    hookSoundForMuffle(desc)
+        if shouldMuffle then
+            for _, container in ipairs(muffleContainers) do
+                if container then
+                    for _, desc in ipairs(container:GetDescendants()) do
+                        if desc:IsA("Sound") then
+                            hookSoundForMuffle(desc)
+                        end
+                    end
                 end
             end
             cabinLowpass.Enabled = true
-            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                HighGain = -26,
-                MidGain = -11,
-                LowGain = 3.5
+            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                HighGain = -32,
+                MidGain = -15,
+                LowGain = 4.5
             })
-            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                Volume = 0.42
+            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Volume = 0.34
             })
             muffleTween:Play()
             muffleVolTween:Play()
         else
-            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            muffleTween = TweenService:Create(cabinLowpass, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 HighGain = 0,
                 MidGain = 0,
                 LowGain = 0
             })
-            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            muffleVolTween = TweenService:Create(cabinMuffleGroup, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                 Volume = 1
             })
             muffleTween.Completed:Connect(function(st)
-                if st == Enum.PlaybackState.Completed and not activeSeatedSeat then
+                if st == Enum.PlaybackState.Completed and not isMuffledActive then
                     cabinLowpass.Enabled = false
                     for snd, origGroup in pairs(trackedWorldSounds) do
                         if snd and snd.Parent and snd.SoundGroup == cabinMuffleGroup then
@@ -660,6 +683,17 @@ if success and objects and #objects > 0 then
             muffleTween:Play()
             muffleVolTween:Play()
         end
+    end
+
+    local function isCameraInFirstPerson()
+        local cam = workspace.CurrentCamera
+        if not cam then return false end
+        local curChar = player.Character
+        local head = curChar and curChar:FindFirstChild("Head")
+        if head then
+            return (cam.CFrame.Position - head.Position).Magnitude < 1.35
+        end
+        return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.15
     end
 
     local function stopEngineAudio()
@@ -705,8 +739,8 @@ if success and objects and #objects > 0 then
                 engineIdleSound.Volume = 0
                 engineIdleSound.TimePosition = 0
                 engineIdleSound:Play()
-                TweenService:Create(engineIdleSound, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Volume = 0.65
+                TweenService:Create(engineIdleSound, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Volume = 2.4
                 }):Play()
             end
         end)
@@ -718,7 +752,7 @@ if success and objects and #objects > 0 then
         activeSeatedSeat = nil
         isDriverSeated = false
         setDriveGuiVisible(false)
-        setCabinMuffleState(false)
+        setCabinMuffleState(isCameraInFirstPerson())
         stopEngineAudio()
 
         if activePlayerWeld and activePlayerWeld.Parent then
@@ -758,7 +792,7 @@ if success and objects and #objects > 0 then
             activeSeatedSeat = seatPart
             isDriverSeated = isDriver
             setDriveGuiVisible(isDriver)
-            setCabinMuffleState(true)
+            setCabinMuffleState(isCameraInFirstPerson())
 
             if isDriver then
                 startEngineAudio()
@@ -842,7 +876,7 @@ if success and objects and #objects > 0 then
     engineStartupSound = Instance.new("Sound")
     engineStartupSound.Name = "EngineStartupSound"
     engineStartupSound.SoundId = "rbxassetid://" .. tostring(ENGINE_STARTUP_SOUND_ID)
-    engineStartupSound.Volume = 0.85
+    engineStartupSound.Volume = 1.6
     engineStartupSound.Looped = false
     engineStartupSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineStartupSound.Parent = soundParent
@@ -850,7 +884,7 @@ if success and objects and #objects > 0 then
     engineIdleSound = Instance.new("Sound")
     engineIdleSound.Name = "EngineIdleSound"
     engineIdleSound.SoundId = "rbxassetid://" .. tostring(ENGINE_IDLE_SOUND_ID)
-    engineIdleSound.Volume = 0.65
+    engineIdleSound.Volume = 2.4
     engineIdleSound.Looped = true
     engineIdleSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineIdleSound.Parent = soundParent
@@ -968,6 +1002,7 @@ if success and objects and #objects > 0 then
     local isDropped = false
     local isSpikeLowered = false
     local autoDeploySequenceToken = 0
+    local bodyActionToken = 0
     local currentBodyTween = nil
     local bodyTweenCompleteConn = nil
     local airbagIconBtn = nil
@@ -1002,32 +1037,45 @@ if success and objects and #objects > 0 then
             bodyTweenCompleteConn = nil
         end
 
-        local soundLen = (airSound.IsLoaded and airSound.TimeLength > 0.15) and airSound.TimeLength or FALLBACK_DROP_DURATION
-        local baseDuration = math.clamp(soundLen, 0.85, 4.0)
-        local duration = isDropped and baseDuration or (baseDuration * RAISE_MULTIPLIER)
-        local targetOffset = isDropped and -DROP_DEPTH or 0
+        bodyActionToken = bodyActionToken + 1
+        local token = bodyActionToken
 
-        airSound:Stop()
-        if isDropped then
-            airSound.PlaybackSpeed = 1
-            airSound.TimePosition = 0
-            airSound:Play()
-        end
-
-        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        currentBodyTween = TweenService:Create(bodyOffsetValue, tweenInfo, { Value = targetOffset })
-        bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
-            if playbackState == Enum.PlaybackState.Completed then
-                if not isDropped then
-                    bounceVelY = 1.45
-                    rockPitchVel = rockPitchVel + 0.08
-                end
-                if onFinished then
-                    onFinished()
+        task.spawn(function()
+            if not airSound.IsLoaded or airSound.TimeLength <= 0.15 then
+                local waitStart = tick()
+                while (not airSound.IsLoaded or airSound.TimeLength <= 0.15) and tick() - waitStart < 2.5 do
+                    task.wait(0.05)
                 end
             end
+            if bodyActionToken ~= token then return end
+
+            local soundLen = (airSound.IsLoaded and airSound.TimeLength > 0.15) and airSound.TimeLength or FALLBACK_DROP_DURATION
+            local baseDuration = math.max(soundLen, 0.9)
+            local duration = isDropped and baseDuration or (baseDuration * RAISE_MULTIPLIER)
+            local targetOffset = isDropped and -DROP_DEPTH or 0
+
+            airSound:Stop()
+            if isDropped then
+                airSound.PlaybackSpeed = 1
+                airSound.TimePosition = 0
+                airSound:Play()
+            end
+
+            local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            currentBodyTween = TweenService:Create(bodyOffsetValue, tweenInfo, { Value = targetOffset })
+            bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
+                if playbackState == Enum.PlaybackState.Completed and bodyActionToken == token then
+                    if not isDropped then
+                        bounceVelY = 1.45
+                        rockPitchVel = rockPitchVel + 0.08
+                    end
+                    if onFinished then
+                        onFinished()
+                    end
+                end
+            end)
+            currentBodyTween:Play()
         end)
-        currentBodyTween:Play()
     end
 
     local function toggleBodyDrop()
@@ -1035,6 +1083,7 @@ if success and objects and #objects > 0 then
         setBodyDropState(not isDropped, nil)
     end
 
+    local spikeActionToken = 0
     local currentSpikeTween = nil
     local spikeTweenCompleteConn = nil
     local spikeIconBtn = nil
@@ -1067,23 +1116,37 @@ if success and objects and #objects > 0 then
         spikeDownSound:Stop()
         spikeUpSound:Stop()
 
+        spikeActionToken = spikeActionToken + 1
+        local token = spikeActionToken
         local activeSound = isSpikeLowered and spikeDownSound or spikeUpSound
-        local soundLen = (activeSound.IsLoaded and activeSound.TimeLength > 0.15) and activeSound.TimeLength or FALLBACK_SPIKE_DURATION
-        local duration = math.clamp(soundLen, 0.75, 4.0)
+        local fallbackDur = isSpikeLowered and FALLBACK_SPIKE_DOWN_DURATION or FALLBACK_SPIKE_UP_DURATION
         local targetProgress = isSpikeLowered and 1 or 0
 
-        activeSound.PlaybackSpeed = 1
-        activeSound.TimePosition = 0
-        activeSound:Play()
-
-        local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
-        currentSpikeTween = TweenService:Create(spikeProgressValue, tweenInfo, { Value = targetProgress })
-        spikeTweenCompleteConn = currentSpikeTween.Completed:Connect(function(playbackState)
-            if playbackState == Enum.PlaybackState.Completed and onFinished then
-                onFinished()
+        task.spawn(function()
+            if not activeSound.IsLoaded or activeSound.TimeLength <= 0.15 then
+                local waitStart = tick()
+                while (not activeSound.IsLoaded or activeSound.TimeLength <= 0.15) and tick() - waitStart < 3.0 do
+                    task.wait(0.05)
+                end
             end
+            if spikeActionToken ~= token then return end
+
+            local soundLen = (activeSound.IsLoaded and activeSound.TimeLength > 0.15) and activeSound.TimeLength or fallbackDur
+            local duration = math.max(soundLen, 1.4)
+
+            activeSound.PlaybackSpeed = 1
+            activeSound.TimePosition = 0
+            activeSound:Play()
+
+            local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
+            currentSpikeTween = TweenService:Create(spikeProgressValue, tweenInfo, { Value = targetProgress })
+            spikeTweenCompleteConn = currentSpikeTween.Completed:Connect(function(playbackState)
+                if playbackState == Enum.PlaybackState.Completed and spikeActionToken == token and onFinished then
+                    onFinished()
+                end
+            end)
+            currentSpikeTween:Play()
         end)
-        currentSpikeTween:Play()
     end
 
     local function toggleSpikes()
@@ -1581,10 +1644,10 @@ if success and objects and #objects > 0 then
 
     RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value - 1, function(dt)
         if not model or not model.Parent then
-            if trackedSoundConn then
-                trackedSoundConn:Disconnect()
-                trackedSoundConn = nil
+            for _, conn in ipairs(trackedSoundConns) do
+                conn:Disconnect()
             end
+            table.clear(trackedSoundConns)
             setCabinMuffleState(false)
             pcall(function()
                 RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
@@ -1593,6 +1656,7 @@ if success and objects and #objects > 0 then
         end
 
         local clampedDt = math.min(dt, 0.05)
+        setCabinMuffleState(isCameraInFirstPerson())
 
         if propellerPart and propellerPart.Parent then
             local now = tick()
@@ -1672,7 +1736,7 @@ if success and objects and #objects > 0 then
             local rpmRate = (targetRpm > currentEngineRpm) and 4.5 or 2.8
             currentEngineRpm = currentEngineRpm + (targetRpm - currentEngineRpm) * (1 - math.exp(-rpmRate * clampedDt))
             engineIdleSound.PlaybackSpeed = 0.82 + (currentEngineRpm * 0.98)
-            engineIdleSound.Volume = 0.52 + (currentEngineRpm * 0.36)
+            engineIdleSound.Volume = 2.1 + (currentEngineRpm * 1.1)
         end
 
         if math.abs(prevSpeed) > 1.5 then
