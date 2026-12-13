@@ -9,6 +9,8 @@ local character = player.Character or player.CharacterAdded:Wait()
 local rootPart = character:WaitForChild("HumanoidRootPart")
 
 local MODEL_ID = 90598661938233
+local VEHICLE_TAG = "MSFSR_CustomSubInterceptor"
+local RENDER_STEP_NAME = "MSFSR_InterceptorPhysicsStep"
 local SOUND_ID = 4772620521
 local SPIKE_DOWN_SOUND_ID = 138753978132570
 local SPIKE_UP_SOUND_ID = 120725799829177
@@ -22,11 +24,38 @@ local FALLBACK_SPIKE_DURATION = 0.8
 local MAX_SPEED_MPH = 110
 local MAX_REVERSE_MPH = 35
 local MPH_TO_STUDS = 1.4667
-local TIRE_CLEARANCE = 0.35
+local TIRE_CLEARANCE = 0.0
 
 local NEON_ORANGE = Color3.fromRGB(255, 110, 0)
 local CABIN_ORANGE = Color3.fromRGB(255, 115, 15)
 local HAZARD_RED = Color3.fromRGB(255, 25, 25)
+
+pcall(function()
+    RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
+end)
+
+if _G.MSFSR_ActiveVehicle and _G.MSFSR_ActiveVehicle.Parent then
+    _G.MSFSR_ActiveVehicle:Destroy()
+end
+_G.MSFSR_ActiveVehicle = nil
+
+for _, child in ipairs(workspace:GetChildren()) do
+    if child:GetAttribute(VEHICLE_TAG) == true or child.Name == VEHICLE_TAG then
+        child:Destroy()
+    end
+end
+
+if character then
+    for _, desc in ipairs(character:GetDescendants()) do
+        if desc:IsA("WeldConstraint") and desc.Name == "ForcedLocalSeatLock" then
+            desc:Destroy()
+        end
+    end
+    local hum = character:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.Sit = false
+    end
+end
 
 local success, objects = pcall(function()
     return game:GetObjects("rbxassetid://" .. tostring(MODEL_ID))
@@ -35,8 +64,21 @@ end)
 if success and objects and #objects > 0 then
     local asset = objects[1]
     local model = asset:IsA("Model") and asset or asset:FindFirstChildOfClass("Model") or asset
+    model:SetAttribute(VEHICLE_TAG, true)
+    _G.MSFSR_ActiveVehicle = model
 
     local lightParts = {}
+
+    local function isTailLightObj(inst)
+        local cur = inst
+        while cur and cur ~= model do
+            if string.find(string.lower(cur.Name), "taillight") then
+                return true
+            end
+            cur = cur.Parent
+        end
+        return false
+    end
 
     local function registerPart(part)
         part.Anchored = true
@@ -45,16 +87,18 @@ if success and objects and #objects > 0 then
         part.AssemblyLinearVelocity = Vector3.zero
         part.AssemblyAngularVelocity = Vector3.zero
 
-        if math.abs(part.Reflectance - 0.6) < 0.01 then
-            table.insert(lightParts, part)
-            part.Material = Enum.Material.SmoothPlastic
-            part.Color = Color3.new(0, 0, 0)
-        end
-
-        if string.find(string.lower(part.Name), "transparent") then
+        local lowerName = string.lower(part.Name)
+        if string.find(lowerName, "transparent") or isTailLightObj(part) then
             part.Transparency = 1
-        elseif part.Transparency >= 1 and part.Name ~= "HumanoidRootPart" then
-            part.Transparency = 0
+        else
+            if math.abs(part.Reflectance - 0.6) < 0.01 then
+                table.insert(lightParts, part)
+                part.Material = Enum.Material.SmoothPlastic
+                part.Color = Color3.new(0, 0, 0)
+            end
+            if part.Transparency >= 1 and part.Name ~= "HumanoidRootPart" then
+                part.Transparency = 0
+            end
         end
     end
 
@@ -749,6 +793,8 @@ if success and objects and #objects > 0 then
     end)
 
     local isDropped = false
+    local isSpikeLowered = false
+    local autoDeploySequenceToken = 0
     local currentBodyTween = nil
     local bodyTweenCompleteConn = nil
     local airbagIconBtn = nil
@@ -765,8 +811,12 @@ if success and objects and #objects > 0 then
         end
     end
 
-    local function toggleBodyDrop()
-        isDropped = not isDropped
+    local function setBodyDropState(targetDropped, onFinished)
+        if isDropped == targetDropped then
+            if onFinished then onFinished() end
+            return
+        end
+        isDropped = targetDropped
         if isDropped then
             haltVehicleImmediately()
         end
@@ -792,19 +842,27 @@ if success and objects and #objects > 0 then
 
         local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
         currentBodyTween = TweenService:Create(bodyOffsetValue, tweenInfo, { Value = targetOffset })
-        if not isDropped then
-            bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
-                if playbackState == Enum.PlaybackState.Completed and not isDropped then
+        bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
+            if playbackState == Enum.PlaybackState.Completed then
+                if not isDropped then
                     bounceVelY = 1.45
                     rockPitchVel = rockPitchVel + 0.08
                 end
-            end)
-        end
+                if onFinished then
+                    onFinished()
+                end
+            end
+        end)
         currentBodyTween:Play()
     end
 
-    local isSpikeLowered = false
+    local function toggleBodyDrop()
+        autoDeploySequenceToken = autoDeploySequenceToken + 1
+        setBodyDropState(not isDropped, nil)
+    end
+
     local currentSpikeTween = nil
+    local spikeTweenCompleteConn = nil
     local spikeIconBtn = nil
 
     local function updateSpikesVisuals()
@@ -814,14 +872,22 @@ if success and objects and #objects > 0 then
         end
     end
 
-    local function toggleSpikes()
-        isSpikeLowered = not isSpikeLowered
+    local function setSpikesState(targetLowered, onFinished)
+        if isSpikeLowered == targetLowered then
+            if onFinished then onFinished() end
+            return
+        end
+        isSpikeLowered = targetLowered
         if isSpikeLowered then
             haltVehicleImmediately()
         end
         updateSpikesVisuals()
         if currentSpikeTween then
             currentSpikeTween:Cancel()
+        end
+        if spikeTweenCompleteConn then
+            spikeTweenCompleteConn:Disconnect()
+            spikeTweenCompleteConn = nil
         end
 
         spikeDownSound:Stop()
@@ -836,7 +902,17 @@ if success and objects and #objects > 0 then
 
         local tweenInfo = TweenInfo.new(soundLen, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
         currentSpikeTween = TweenService:Create(spikeProgressValue, tweenInfo, { Value = targetProgress })
+        spikeTweenCompleteConn = currentSpikeTween.Completed:Connect(function(playbackState)
+            if playbackState == Enum.PlaybackState.Completed and onFinished then
+                onFinished()
+            end
+        end)
         currentSpikeTween:Play()
+    end
+
+    local function toggleSpikes()
+        autoDeploySequenceToken = autoDeploySequenceToken + 1
+        setSpikesState(not isSpikeLowered, nil)
     end
 
     local lightStage = 0
@@ -1029,21 +1105,40 @@ if success and objects and #objects > 0 then
     deployCorner.Parent = deployMainBtn
 
     deployMainBtn.MouseButton1Click:Connect(function()
+        autoDeploySequenceToken = autoDeploySequenceToken + 1
+        local seqToken = autoDeploySequenceToken
         local shouldDeploy = not (isDropped or isSpikeLowered)
-        if isDropped ~= shouldDeploy then
-            toggleBodyDrop()
-        end
-        if isSpikeLowered ~= shouldDeploy then
-            toggleSpikes()
+
+        if shouldDeploy then
+            haltVehicleImmediately()
+            if not isDropped then
+                setBodyDropState(true, function()
+                    if autoDeploySequenceToken == seqToken and isDropped and not isSpikeLowered then
+                        setSpikesState(true, nil)
+                    end
+                end)
+            else
+                setSpikesState(true, nil)
+            end
+        else
+            if isSpikeLowered then
+                setSpikesState(false, function()
+                    if autoDeploySequenceToken == seqToken and not isSpikeLowered and isDropped then
+                        setBodyDropState(false, nil)
+                    end
+                end)
+            else
+                setBodyDropState(false, nil)
+            end
         end
     end)
 
-    local function createDashIconBtn(name, labelText, xPos, callback)
+    local function createDashIconBtn(name, labelText, xPos, callback, bgColor)
         local btn = Instance.new("TextButton")
         btn.Name = name
-        btn.Size = UDim2.new(0, 26, 0, 22)
+        btn.Size = UDim2.new(0, 28, 0, 22)
         btn.Position = UDim2.new(0, xPos, 0, 32)
-        btn.BackgroundColor3 = Color3.fromRGB(32, 34, 40)
+        btn.BackgroundColor3 = bgColor or Color3.fromRGB(32, 34, 40)
         btn.BorderSizePixel = 0
         btn.Text = labelText
         btn.TextColor3 = Color3.fromRGB(245, 245, 250)
@@ -1060,9 +1155,14 @@ if success and objects and #objects > 0 then
     end
 
     airbagIconBtn = createDashIconBtn("AirbagIconBtn", "AIR", 10, toggleBodyDrop)
-    spikeIconBtn = createDashIconBtn("SpikeIconBtn", "SPK", 40, toggleSpikes)
-    lightsIconBtn = createDashIconBtn("LightsIconBtn", "LGT", 70, cycleLights)
-    cabinIconBtn = createDashIconBtn("CabinIconBtn", "CAB", 100, toggleCabinLight)
+    spikeIconBtn = createDashIconBtn("SpikeIconBtn", "SPK", 42, toggleSpikes)
+    lightsIconBtn = createDashIconBtn("LightsIconBtn", "LGT", 74, cycleLights)
+    cabinIconBtn = createDashIconBtn("CabinIconBtn", "CAB", 106, toggleCabinLight)
+    createDashIconBtn("EjectIconBtn", "EXIT", 232, function()
+        if activeSeatedSeat then
+            exitCustomSeat(activeSeatedSeat)
+        end
+    end, Color3.fromRGB(165, 38, 38))
 
     local fuelBarBg = Instance.new("Frame")
     fuelBarBg.Name = "FuelBarBg"
@@ -1275,11 +1375,6 @@ if success and objects and #objects > 0 then
     local smoothedRoll = 0
     local wasMovingSign = 0
     local slipAngle = 0
-
-    local RENDER_STEP_NAME = "MSFSR_InterceptorPhysicsStep"
-    pcall(function()
-        RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
-    end)
 
     RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value - 1, function(dt)
         if not model or not model.Parent then
