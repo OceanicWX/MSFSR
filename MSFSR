@@ -564,10 +564,52 @@ if success and objects and #objects > 0 then
     local activeJumpConnection = nil
     local seatCooldowns = {}
     local driveScreenGui = nil
+    local isGuiHidden = false
+    local hiddenExistingGuis = {}
+
+    local function setAllOtherGuisHidden(hide)
+        local pGui = player:FindFirstChildOfClass("PlayerGui")
+        local containers = { pGui }
+        pcall(function()
+            if CoreGui and CoreGui.Name then
+                table.insert(containers, CoreGui)
+            end
+        end)
+
+        if hide then
+            table.clear(hiddenExistingGuis)
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, gui in ipairs(container:GetChildren()) do
+                        if gui ~= driveScreenGui then
+                            if gui:IsA("ScreenGui") or gui:IsA("BillboardGui") or gui:IsA("SurfaceGui") then
+                                if gui.Enabled then
+                                    hiddenExistingGuis[gui] = true
+                                    gui.Enabled = false
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        else
+            for gui, _ in pairs(hiddenExistingGuis) do
+                if gui and gui.Parent then
+                    gui.Enabled = true
+                end
+            end
+            table.clear(hiddenExistingGuis)
+        end
+    end
 
     local function setDriveGuiVisible(visible)
         if driveScreenGui and driveScreenGui.Parent then
             driveScreenGui.Enabled = visible
+            if visible and isGuiHidden then
+                setAllOtherGuisHidden(true)
+            elseif not visible and isGuiHidden then
+                setAllOtherGuisHidden(false)
+            end
         end
     end
 
@@ -575,18 +617,25 @@ if success and objects and #objects > 0 then
     local trackedMuffledSounds = {}
     local lastFullSoundScan = 0
 
+    local function isVehicleOwnAudio(snd)
+        if not snd then return false end
+        if snd:GetAttribute("MSFSR_VehicleAudio") then return true end
+        if model and snd:IsDescendantOf(model) then return true end
+        return false
+    end
+
     local function applyMuffleToSound(snd)
         if not snd or not snd:IsA("Sound") then return end
-        if snd:GetAttribute("MSFSR_VehicleAudio") then return end
+        if isVehicleOwnAudio(snd) then return end
         if isMuffledActive then
             local eq = snd:FindFirstChild("MSFSR_DirectMuffleEQ")
             if not eq then
                 eq = Instance.new("EqualizerSoundEffect")
                 eq.Name = "MSFSR_DirectMuffleEQ"
-                eq.HighGain = -60
-                eq.MidGain = -28
-                eq.LowGain = 4
-                eq.Priority = 9999
+                eq.HighGain = -80
+                eq.MidGain = -45
+                eq.LowGain = 2
+                eq.Priority = 2147483647
                 eq.Parent = snd
             end
             eq.Enabled = true
@@ -595,9 +644,16 @@ if success and objects and #objects > 0 then
     end
 
     local function scanAndMuffleAllSounds()
-        for _, inst in ipairs(game:GetDescendants()) do
-            if inst:IsA("Sound") then
-                applyMuffleToSound(inst)
+        local servicesToScan = { workspace, SoundService }
+        local pGui = player:FindFirstChildOfClass("PlayerGui")
+        if pGui then
+            table.insert(servicesToScan, pGui)
+        end
+        for _, svc in ipairs(servicesToScan) do
+            for _, inst in ipairs(svc:GetDescendants()) do
+                if inst:IsA("Sound") then
+                    applyMuffleToSound(inst)
+                end
             end
         end
     end
@@ -612,6 +668,7 @@ if success and objects and #objects > 0 then
         if isMuffledActive == shouldMuffle then return end
         isMuffledActive = shouldMuffle
         if shouldMuffle then
+            lastFullSoundScan = tick()
             scanAndMuffleAllSounds()
         else
             for snd, _ in pairs(trackedMuffledSounds) do
@@ -644,10 +701,18 @@ if success and objects and #objects > 0 then
         return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.25
     end
 
+    local engineEnabled = true
+    local engineIconBtn = nil
     local engineStartupSound = nil
     local engineIdleSound = nil
     local engineSequenceToken = 0
     local currentEngineRpm = 0
+
+    local function updateEngineVisuals()
+        if engineIconBtn and engineIconBtn.Parent then
+            engineIconBtn.BackgroundColor3 = engineEnabled and Color3.fromRGB(42, 155, 95) or Color3.fromRGB(165, 38, 38)
+        end
+    end
 
     local function stopEngineAudio()
         engineSequenceToken = engineSequenceToken + 1
@@ -661,6 +726,7 @@ if success and objects and #objects > 0 then
     end
 
     local function startEngineAudio()
+        if not engineEnabled then return end
         engineSequenceToken = engineSequenceToken + 1
         local token = engineSequenceToken
         currentEngineRpm = 0
@@ -687,13 +753,13 @@ if success and objects and #objects > 0 then
                 task.wait(1.0)
             end
 
-            if engineSequenceToken == token and isDriverSeated and engineIdleSound then
+            if engineSequenceToken == token and isDriverSeated and engineEnabled and engineIdleSound then
                 engineIdleSound.PlaybackSpeed = 0.85
                 engineIdleSound.Volume = 0
                 engineIdleSound.TimePosition = 0
                 engineIdleSound:Play()
                 TweenService:Create(engineIdleSound, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Volume = 2.6
+                    Volume = 1.35
                 }):Play()
             end
         end)
@@ -713,6 +779,19 @@ if success and objects and #objects > 0 then
         cruiseControlActive = enabled
         cruiseTargetSpeed = enabled and (targetSpd or 0) or 0
         updateCruiseVisuals()
+    end
+
+    local function toggleEngineState()
+        engineEnabled = not engineEnabled
+        updateEngineVisuals()
+        if engineEnabled then
+            if isDriverSeated then
+                startEngineAudio()
+            end
+        else
+            setCruiseControl(false, 0)
+            stopEngineAudio()
+        end
     end
 
     local function exitCustomSeat(seatPart)
@@ -765,7 +844,7 @@ if success and objects and #objects > 0 then
             setDriveGuiVisible(isDriver)
             setCabinMuffleState(isCameraInFirstPerson())
 
-            if isDriver then
+            if isDriver and engineEnabled then
                 startEngineAudio()
             end
 
@@ -847,7 +926,7 @@ if success and objects and #objects > 0 then
     engineStartupSound = Instance.new("Sound")
     engineStartupSound.Name = "EngineStartupSound"
     engineStartupSound.SoundId = "rbxassetid://" .. tostring(ENGINE_STARTUP_SOUND_ID)
-    engineStartupSound.Volume = 1.6
+    engineStartupSound.Volume = 1.4
     engineStartupSound.Looped = false
     engineStartupSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineStartupSound.Parent = soundParent
@@ -855,7 +934,7 @@ if success and objects and #objects > 0 then
     engineIdleSound = Instance.new("Sound")
     engineIdleSound.Name = "EngineIdleSound"
     engineIdleSound.SoundId = "rbxassetid://" .. tostring(ENGINE_IDLE_SOUND_ID)
-    engineIdleSound.Volume = 2.6
+    engineIdleSound.Volume = 1.35
     engineIdleSound.Looped = true
     engineIdleSound:SetAttribute("MSFSR_VehicleAudio", true)
     engineIdleSound.Parent = soundParent
@@ -934,7 +1013,7 @@ if success and objects and #objects > 0 then
         if cruiseControlActive then
             setCruiseControl(false, 0)
         else
-            if isDriverSeated and not isDriveBlocked() and math.abs(currentForwardSpeed) >= 1 then
+            if isDriverSeated and engineEnabled and not isDriveBlocked() and math.abs(currentForwardSpeed) >= 1 then
                 setCruiseControl(true, currentForwardSpeed)
             end
         end
@@ -1279,6 +1358,7 @@ if success and objects and #objects > 0 then
     driveScreenGui.Name = "TwistedInterceptorHUD"
     driveScreenGui.ResetOnSpawn = false
     driveScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    driveScreenGui.DisplayOrder = 999999
     driveScreenGui.Enabled = false
     driveScreenGui.Parent = guiParent
 
@@ -1311,11 +1391,11 @@ if success and objects and #objects > 0 then
     hideStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     hideStroke.Parent = hideBtn
 
-    local isGuiHidden = false
     hideBtn.MouseButton1Click:Connect(function()
         isGuiHidden = not isGuiHidden
         mainFrame.Visible = not isGuiHidden
         hideBtn.Text = isGuiHidden and "Show GUI" or "Hide GUI"
+        setAllOtherGuisHidden(isGuiHidden)
     end)
 
     local dashPanel = Instance.new("Frame")
@@ -1432,6 +1512,7 @@ if success and objects and #objects > 0 then
     lightsIconBtn = createDashIconBtn("LightsIconBtn", "LGT", 74, cycleLights)
     cabinIconBtn = createDashIconBtn("CabinIconBtn", "CAB", 106, toggleCabinLight)
     cruiseIconBtn = createDashIconBtn("CruiseIconBtn", "CRS", 138, toggleCruiseControl)
+    engineIconBtn = createDashIconBtn("EngineIconBtn", "ENG", 170, toggleEngineState, Color3.fromRGB(42, 155, 95))
     createDashIconBtn("EjectIconBtn", "EXIT", 232, function()
         if activeSeatedSeat then
             exitCustomSeat(activeSeatedSeat)
@@ -1668,6 +1749,9 @@ if success and objects and #objects > 0 then
                 descAddedConn:Disconnect()
             end
             setCabinMuffleState(false)
+            if isGuiHidden then
+                setAllOtherGuisHidden(false)
+            end
             pcall(function()
                 RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
             end)
@@ -1680,7 +1764,7 @@ if success and objects and #objects > 0 then
 
         if inFirstPerson then
             local now = tick()
-            if now - lastFullSoundScan >= 0.2 then
+            if now - lastFullSoundScan >= 1.5 then
                 lastFullSoundScan = now
                 scanAndMuffleAllSounds()
             end
@@ -1707,7 +1791,7 @@ if success and objects and #objects > 0 then
 
         local prevSpeed = currentForwardSpeed
         local blockedDrive = isDriveBlocked()
-        local canDrive = isDriverSeated and not blockedDrive
+        local canDrive = isDriverSeated and engineEnabled and not blockedDrive
 
         if blockedDrive then
             currentForwardSpeed = 0
@@ -1767,7 +1851,7 @@ if success and objects and #objects > 0 then
 
         stateRef.currentSpeed = currentForwardSpeed
 
-        if isDriverSeated and engineIdleSound and engineIdleSound.Parent and engineIdleSound.IsPlaying then
+        if isDriverSeated and engineEnabled and engineIdleSound and engineIdleSound.Parent and engineIdleSound.IsPlaying then
             local speedNorm = math.clamp(math.abs(currentForwardSpeed) / MAX_SPEED_MPH, 0, 1)
             local gearScaled = (speedNorm * 3.4) % 1
             local baseRpm = 0.12 + (speedNorm * 0.55) + (gearScaled * 0.25 * math.min(1, speedNorm * 4))
@@ -1776,7 +1860,7 @@ if success and objects and #objects > 0 then
             local rpmRate = (targetRpm > currentEngineRpm) and 4.5 or 2.8
             currentEngineRpm = currentEngineRpm + (targetRpm - currentEngineRpm) * (1 - math.exp(-rpmRate * clampedDt))
             engineIdleSound.PlaybackSpeed = 0.82 + (currentEngineRpm * 0.98)
-            engineIdleSound.Volume = 2.4 + (currentEngineRpm * 1.2)
+            engineIdleSound.Volume = 1.25 + (currentEngineRpm * 0.65)
         end
 
         if math.abs(prevSpeed) > 1.5 then
@@ -1792,7 +1876,7 @@ if success and objects and #objects > 0 then
         local highSpeedFactor = math.clamp((speedMphAbs - 15) / (MAX_SPEED_MPH - 15), 0, 1)
         local speedSteerLimit = math.lerp(maxSteerRad, math.rad(11), highSpeedFactor ^ 0.85)
         local targetSteer = 0
-        if canDrive then
+        if isDriverSeated and not blockedDrive then
             if stateRef.left then
                 targetSteer = speedSteerLimit
             elseif stateRef.right then
