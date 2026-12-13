@@ -553,7 +553,9 @@ if success and objects and #objects > 0 then
                 spikeTargetOffsets[part] = SPIKE_DROP_DISTANCE * sign
             end
         end
-    end    local activeSeatedSeat = nil
+    end
+
+    local activeSeatedSeat = nil
     local isDriverSeated = false
     local activePlayerWeld = nil
     local activeJumpConnection = nil
@@ -734,9 +736,7 @@ if success and objects and #objects > 0 then
 
     local function toggleEngineState()
         setEngineState(not engineRunning)
-    end
-
-    local isGuiHidden = false
+    end    local isGuiHidden = false
     local savedExternalGuis = {}
     local externalGuiConn1 = nil
     local externalGuiConn2 = nil
@@ -960,7 +960,9 @@ if success and objects and #objects > 0 then
         while (not airSound.IsLoaded or not spikeDownSound.IsLoaded or not spikeUpSound.IsLoaded or not engineStartupSound.IsLoaded or not engineIdleSound.IsLoaded) and tick() - startTime < 5 do
             task.wait(0.05)
         end
-    end)    local bodyOffset = 0
+    end)
+
+    local bodyOffset = 0
     local bounceOffsetY = 0
     local bounceVelY = 0
     local rockPitch = 0
