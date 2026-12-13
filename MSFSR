@@ -557,8 +557,7 @@ if success and objects and #objects > 0 then
                 spikeTargetOffsets[part] = SPIKE_DROP_DISTANCE * sign
             end
         end
-    end
-    local activeSeatedSeat = nil
+    end    local activeSeatedSeat = nil
     local isDriverSeated = false
     local activePlayerWeld = nil
     local activeJumpConnection = nil
