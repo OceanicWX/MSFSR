@@ -911,22 +911,20 @@ if success and objects and #objects > 0 then
 
     local isDropped = false
     local isSpikeLowered = false
-    local isAirbagAnimating = false
     local isSpikeAnimating = false
-    local airbagCooldownActive = false
-    local airbagCooldownToken = 0
+    local airbagDriveLockUntil = 0
 
     local function isDriveBlocked()
         if isDropped or isSpikeLowered then
             return true
         end
-        if isAirbagAnimating or isSpikeAnimating then
+        if isSpikeAnimating then
             return true
         end
-        if airbagCooldownActive then
+        if tick() < airbagDriveLockUntil then
             return true
         end
-        if spikeProgress > 0.001 or math.abs(bodyOffset) > 0.001 then
+        if spikeProgress > 0.001 then
             return true
         end
         return false
@@ -1028,21 +1026,13 @@ if success and objects and #objects > 0 then
             return
         end
         isDropped = targetDropped
-        isAirbagAnimating = true
-        airbagCooldownToken = airbagCooldownToken + 1
-        local cdToken = airbagCooldownToken
 
         if isDropped then
-            airbagCooldownActive = false
+            airbagDriveLockUntil = 0
             haltVehicleImmediately()
         else
-            airbagCooldownActive = true
+            airbagDriveLockUntil = tick() + 3.0
             haltVehicleImmediately()
-            task.delay(3.0, function()
-                if airbagCooldownToken == cdToken then
-                    airbagCooldownActive = false
-                end
-            end)
         end
 
         updateDeployVisuals()
@@ -1081,7 +1071,6 @@ if success and objects and #objects > 0 then
             currentBodyTween = TweenService:Create(bodyOffsetValue, tweenInfo, { Value = targetOffset })
             bodyTweenCompleteConn = currentBodyTween.Completed:Connect(function(playbackState)
                 if playbackState == Enum.PlaybackState.Completed and bodyActionToken == token then
-                    isAirbagAnimating = false
                     if not isDropped then
                         bounceVelY = 1.45
                         rockPitchVel = rockPitchVel + 0.08
