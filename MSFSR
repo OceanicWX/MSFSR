@@ -276,10 +276,8 @@ if success and objects and #objects > 0 then
     end
 
     local standingSurfaceY = findStandingSurfaceY()
-    local initialPivotY = standingSurfaceY - lowestWheelLocalY
     local spawnRotOnly = vehicleBasis - vehicleBasis.Position
-    vehicleBasis = CFrame.new(vehicleBasis.Position.X, initialPivotY, vehicleBasis.Position.Z) * spawnRotOnly
-    local currentVehicleCFrame = vehicleBasis
+    local currentVehicleCFrame = CFrame.new(vehicleBasis.Position.X, standingSurfaceY - lowestWheelLocalY, vehicleBasis.Position.Z) * spawnRotOnly
 
     local beamSideOffsets = { -halfWidth * 0.58, halfWidth * 0.58 }
     local beamSpotLights = {}
@@ -689,6 +687,79 @@ if success and objects and #objects > 0 then
             for _, wp in ipairs(asm.parts) do
                 if wp and wp.Parent and asm.partOffsets[wp] then
                     wp.CFrame = wheelHubWorld * asm.partOffsets[wp]
+                end
+            end
+        end
+
+        local curChar = player.Character
+        local params = buildGroundFilter(curChar)
+        local lowestWheelWorldY = math.huge
+        local sumX, sumZ, wheelCount = 0, 0, 0
+
+        for wp, _ in pairs(wheelPartSet) do
+            if wp and wp.Parent then
+                sumX = sumX + wp.Position.X
+                sumZ = sumZ + wp.Position.Z
+                wheelCount = wheelCount + 1
+                local cf = wp.CFrame
+                local h = wp.Size * 0.5
+                for sx = -1, 1, 2 do
+                    for sy = -1, 1, 2 do
+                        for sz = -1, 1, 2 do
+                            local cornerY = cf:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz)).Y
+                            if cornerY < lowestWheelWorldY then
+                                lowestWheelWorldY = cornerY
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if lowestWheelWorldY ~= math.huge and wheelCount > 0 then
+            local maxGroundY = -math.huge
+            local hitCount = 0
+            local centerXWorld = sumX / wheelCount
+            local centerZWorld = sumZ / wheelCount
+
+            local centerRay = raycastSolidGround(Vector3.new(centerXWorld, lowestWheelWorldY + 12, centerZWorld), 45, params)
+            if centerRay then
+                hitCount = hitCount + 1
+                if centerRay.Position.Y > maxGroundY then
+                    maxGroundY = centerRay.Position.Y
+                end
+            end
+
+            for _, asm in ipairs(wheelAssemblies) do
+                local wPos = currentVehicleCFrame:PointToWorldSpace(asm.centerLocal)
+                local wRay = raycastSolidGround(Vector3.new(wPos.X, lowestWheelWorldY + 12, wPos.Z), 45, params)
+                if wRay then
+                    hitCount = hitCount + 1
+                    if wRay.Position.Y > maxGroundY then
+                        maxGroundY = wRay.Position.Y
+                    end
+                end
+            end
+
+            local surfaceY = (hitCount > 0) and maxGroundY or standingSurfaceY
+            local deltaY = (surfaceY + 0.35) - lowestWheelWorldY
+            if math.abs(deltaY) > 0.0005 then
+                currentVehicleCFrame = CFrame.new(0, deltaY, 0) * currentVehicleCFrame
+                local liftVec = Vector3.new(0, deltaY, 0)
+                for _, part in ipairs(bodyParts) do
+                    if part and part.Parent then
+                        part.CFrame = part.CFrame + liftVec
+                    end
+                end
+                for _, part in ipairs(spikeParts) do
+                    if part and part.Parent and not bodyRelCFrames[part] then
+                        part.CFrame = part.CFrame + liftVec
+                    end
+                end
+                for wp, _ in pairs(wheelPartSet) do
+                    if wp and wp.Parent then
+                        wp.CFrame = wp.CFrame + liftVec
+                    end
                 end
             end
         end
@@ -1255,29 +1326,17 @@ if success and objects and #objects > 0 then
             Vector3.new(halfWidth * 0.7, 0, spanZ * 0.35)
         }
 
-        local maxGroundY = -math.huge
-        local hitCount = 0
         local frontLeftY, frontRightY, rearLeftY, rearRightY = nil, nil, nil, nil
-
         for idx, offset in ipairs(sampleOffsets) do
             local sampleWorld = currentVehicleCFrame:PointToWorldSpace(offset)
             local rayRes = raycastSolidGround(sampleWorld + Vector3.new(0, 18, 0), 55, params)
             if rayRes then
-                hitCount = hitCount + 1
-                if rayRes.Position.Y > maxGroundY then
-                    maxGroundY = rayRes.Position.Y
-                end
                 if idx == 2 then frontLeftY = rayRes.Position.Y
                 elseif idx == 3 then frontRightY = rayRes.Position.Y
                 elseif idx == 4 then rearLeftY = rayRes.Position.Y
                 elseif idx == 5 then rearRightY = rayRes.Position.Y end
             end
         end
-
-        local targetSurfaceY = (hitCount > 0) and maxGroundY or standingSurfaceY
-        local targetPivotY = targetSurfaceY - lowestWheelLocalY
-        local pos = currentVehicleCFrame.Position
-        local nextY = targetPivotY
 
         local terrainPitch = 0
         local terrainRoll = 0
@@ -1290,9 +1349,10 @@ if success and objects and #objects > 0 then
             terrainRoll = math.clamp(math.atan2(avgRight - avgLeft, halfWidth * 1.4), math.rad(-25), math.rad(25))
         end
 
+        local pos = currentVehicleCFrame.Position
         local _, currentYaw, _ = currentVehicleCFrame:ToEulerAnglesYXZ()
         local smoothedRot = CFrame.fromEulerAnglesYXZ(terrainPitch, currentYaw, terrainRoll)
-        currentVehicleCFrame = CFrame.new(pos.X, nextY, pos.Z) * smoothedRot
+        currentVehicleCFrame = CFrame.new(pos) * smoothedRot
 
         local accelMphPerSec = (currentForwardSpeed - prevSpeed) / math.max(clampedDt, 0.001)
         local targetBodyPitch = math.clamp(-accelMphPerSec * 0.00045, math.rad(-2.2), math.rad(2.2))
