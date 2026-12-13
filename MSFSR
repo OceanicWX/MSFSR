@@ -645,14 +645,14 @@ _G.MSFSR_VehicleContext = {
     raycastSolidGround = raycastSolidGround,
     ready = true
 }
-
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
-local ctx = _G.MSFSR_VehicleContext
+local sharedEnv = (type(getgenv) == "function" and getgenv()) or _G
+local ctx = sharedEnv.MSFSR_VehicleContext
 if not ctx or not ctx.ready or not ctx.model or not ctx.model.Parent then
     warn("[MSFSR] Run Part 1 first to spawn the vehicle before running Part 2.")
     return
@@ -1100,7 +1100,7 @@ local stateRef = {
     brake = false,
     currentSpeed = 0
 }
-_G.D1DriveStateRef = stateRef
+sharedEnv.D1DriveStateRef = stateRef
 
 local function haltVehicleImmediately()
     local speedBeforeHalt = currentForwardSpeed
