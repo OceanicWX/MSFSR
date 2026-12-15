@@ -2029,3 +2029,75 @@ if success and objects and #objects > 0 then
         end
     end)
 end
+
+
+
+
+local VEHICLE_TAG = "MSFSR_CustomSubInterceptor"
+
+local hookedParts = setmetatable({}, { __mode = "k" })
+local hookedModels = setmetatable({}, { __mode = "k" })
+
+local function convertPart(inst)
+    if inst:IsA("BasePart") and inst.Material == Enum.Material.Glass then
+        inst.Material = Enum.Material.Plastic
+    end
+end
+
+local function watchPart(inst)
+    if not inst:IsA("BasePart") or hookedParts[inst] then
+        return
+    end
+    hookedParts[inst] = true
+    convertPart(inst)
+    inst:GetPropertyChangedSignal("Material"):Connect(function()
+        convertPart(inst)
+    end)
+end
+
+local function isMSFSRModel(inst)
+    if not inst then
+        return false
+    end
+    if _G.MSFSR_ActiveVehicle and inst == _G.MSFSR_ActiveVehicle then
+        return true
+    end
+    return inst:GetAttribute(VEHICLE_TAG) == true or inst.Name == VEHICLE_TAG
+end
+
+local function watchModel(model)
+    if not model or hookedModels[model] then
+        return
+    end
+    hookedModels[model] = true
+    watchPart(model)
+    for _, desc in ipairs(model:GetDescendants()) do
+        watchPart(desc)
+    end
+    model.DescendantAdded:Connect(function(desc)
+        task.defer(watchPart, desc)
+    end)
+end
+
+if _G.MSFSR_ActiveVehicle then
+    watchModel(_G.MSFSR_ActiveVehicle)
+end
+
+for _, child in ipairs(workspace:GetChildren()) do
+    if isMSFSRModel(child) then
+        watchModel(child)
+    end
+end
+
+workspace.ChildAdded:Connect(function(child)
+    task.defer(function()
+        if isMSFSRModel(child) then
+            watchModel(child)
+        end
+    end)
+    child:GetAttributeChangedSignal(VEHICLE_TAG):Connect(function()
+        if isMSFSRModel(child) then
+            watchModel(child)
+        end
+    end)
+end)
